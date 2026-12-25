@@ -6,7 +6,7 @@ const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
 const signed=p=>p.reduce((s,a,i)=>{const b=nx(p,i);return s+a[0]*b[1]-b[0]*a[1]},0)/2;
 const wall=()=>({finish:'paint',color:'#F1EEE6',pattern:'rayures'});
 function room(name,pts,h=2.5){return{id:uid(),name,height:h,points:pts,walls:pts.map(wall),openings:[],objects:[],
-  ceiling:{on:true,color:'#FFFFFF'},floor:'chene',prep:'normale',primer:false,skirting:true,doors:true}}
+  ceiling:{on:true,color:'#FFFFFF'},floor:'chene',prep:'normale',support:'peint',primer:false,skirting:true,doors:true}}
 // Changer une longueur en gardant les angles droits : on déplace le mur suivant.
 function setLen(r,i,L){const p=r.points,n=p.length,a=p[i],b=p[(i+1)%n],d=dist(a,b);if(!(L>.05)||!d)return;
   const k=(L-d)/d,dx=(b[0]-a[0])*k,dy=(b[1]-a[1])*k;
@@ -14,6 +14,12 @@ function setLen(r,i,L){const p=r.points,n=p.length,a=p[i],b=p[(i+1)%n],d=dist(a,
 function moveCorner(r,i,x,y){const p=r.points,n=p.length,o=p[i];
   for(const j of[(i+1)%n,(i-1+n)%n]){const q=p[j];if(Math.abs(q[0]-o[0])<.03)q[0]=x;else if(Math.abs(q[1]-o[1])<.03)q[1]=y}
   p[i]=[x,y];clampOpen(r)}
+// Glisse un mur parallèlement à lui-même, d (m) vers la droite du sens de tracé.
+function moveWall(r,i,d){const p=r.points,a=p[i],b=nx(p,i),L=dist(a,b)||1,n=[(b[1]-a[1])/L*d,-(b[0]-a[0])/L*d];
+  for(const q of[a,b]){q[0]=r2(q[0]+n[0]);q[1]=r2(q[1]+n[1])}clampOpen(r)}
+// Angle intérieur au point i, en degrés.
+function angle(r,i){const p=r.points,b=p[i],a=pv(p,i),c=nx(p,i),t=Math.atan2(a[1]-b[1],a[0]-b[0])-Math.atan2(c[1]-b[1],c[0]-b[0]);return Math.round(((t*180/Math.PI)%360+360)%360)}
+function inside(P,x,y){let k=false;P.forEach((p,i)=>{const q=nx(P,i);if((p[1]>y)!==(q[1]>y)&&x<(q[0]-p[0])*(y-p[1])/(q[1]-p[1])+p[0])k=!k});return k}
 function clampOpen(r){for(const o of r.openings){const L=dist(r.points[o.wall],nx(r.points,o.wall));
   o.w=Math.min(o.w,r2(L));o.h=Math.min(o.h,r.height);o.sill=Math.max(0,Math.min(o.sill,r2(r.height-o.h)));
   o.pos=r2(Math.max(o.w/2,Math.min(L-o.w/2,o.pos)))}}
@@ -30,6 +36,7 @@ function measure(r){const p=r.points,walls=p.map((a,i)=>{const len=dist(a,nx(p,i
   const atFloor=r.openings.filter(o=>o.type!=='window').reduce((s,o)=>s+o.w,0);
   return{walls,floor,per,skirt:Math.max(0,per-atFloor),doors:r.openings.filter(o=>o.type==='door').length,
     net:walls.reduce((s,w)=>s+w.net,0),volume:floor*r.height}}
+const SUPPORTS={peint:'Mur déjà peint',placo:'Placo neuf',platre:'Plâtre',tapisse:'Papier peint',bois:'Bois',beton:'Béton'};
 const PREP={legere:['Préparation légère (lessivage, rebouchage ponctuel)',.5],normale:['Préparation (rebouchage, ponçage)',1],lourde:['Préparation lourde (enduit de lissage, ponçage)',2.5]};
 function takeoff(pr,s){
   const lines=[],mat={},add=(room,label,qty,unit,h,m)=>{qty=r2(qty);if(qty<=0)return;
@@ -42,8 +49,9 @@ function takeoff(pr,s){
     r.walls.forEach((w,i)=>{const a=m.walls[i].net;if(w.finish==='paint'){(groups[w.color+'|'+(w.ref||'')]??=0);groups[w.color+'|'+(w.ref||'')]+=a;painted+=a}
       else if(w.finish==='paper'){const k=w.pattern+w.color;(papers[k]??={w,a:0,len:0}).a+=a;painted+=a}});
     const ceil=r.ceiling.on?m.floor:0,work=painted+ceil;
-    if(work>0||r.skirting||r.doors)add(n,'Protection des sols et installation',m.floor,'m²',s.hProtect,s.pProtect);
-    add(n,PREP[r.prep][0],work,'m²',s.hPrep*PREP[r.prep][1],s.pPrep*PREP[r.prep][1]);
+    if(r.protect!==false&&(work>0||r.skirting||r.doors))add(n,'Protection des sols et installation',m.floor,'m²',s.hProtect,s.pProtect);
+    if(r.strip)add(n,'Dépose de l’ancien papier peint',m.net,'m²',s.hStrip||0,0);
+    add(n,PREP[r.prep][0]+(r.support?', support : '+SUPPORTS[r.support].toLowerCase():''),work,'m²',s.hPrep*PREP[r.prep][1],s.pPrep*PREP[r.prep][1]);
     if(r.primer){add(n,'Impression, 1 couche',work,'m²',s.hPaint,pm(1,s.pPrimer));if(work)paint('primer','Impression','#ffffff',work,1,s.pPrimer)}
     for(const[k,a]of Object.entries(groups)){const[c,...z]=k.split('|'),ref=z.join('|');add(n,`Peinture murs, ${s.coats} couches, ${colorName(c,s,ref)}`,a,'m²',s.hPaint*s.coats,pm(s.coats,s.pWall));
       paint('w'+k,'Murs : '+colorName(c,s,ref),c,a,s.coats,s.pWall)}
@@ -52,7 +60,8 @@ function takeoff(pr,s){
     for(const{w,a}of Object.values(papers)){add(n,'Papier peint posé, motif '+w.pattern,a,'m²',s.hPaper,s.pRoll/s.rollM2*1.15*(1+s.margin/100));
       const e=mat['p'+w.pattern+w.color]??={name:'Papier peint : '+w.pattern,color:w.color,rolls:0,m2:0,price:s.pRoll};e.m2+=a;e.rolls+=a*1.15/s.rollM2}
     if(r.skirting)add(n,'Peinture des plinthes',m.skirt,'ml',s.hSkirt,s.pSkirt);
-    if(r.doors)add(n,'Peinture de porte, une face',m.doors,'u',s.hDoor,s.pDoor)}
+    if(r.doors)add(n,'Peinture de porte, une face',m.doors,'u',s.hDoor,s.pDoor);
+    if(r.trash)add(n,'Enlèvement et recyclage des déchets',1,'forfait',0,s.pTrash||0)}
   for(const x of pr.extras){const q=+x.qty||0,pu=+x.pu||0;if(x.label||q*pu)lines.push({room:'Divers',label:x.label||'Prestation',qty:q,unit:x.unit||'u',pu,total:r2(q*pu),hours:0,extra:x.id})}
   const materials=Object.values(mat).map(e=>e.rolls!=null?{...e,rolls:Math.ceil(e.rolls-1e-9)}:{...e,pots:pots(e.litres)});
   const gross=r2(lines.reduce((a,l)=>a+l.total,0)),disc=r2(gross*(+pr.discount||0)/100),ht=r2(gross-disc),vat=r2(ht*pr.vat/100);
@@ -94,6 +103,21 @@ function fromScan(s,name){
   (s.doors||[]).forEach(q=>put(q,'door'));(s.windows||[]).forEach(q=>put(q,'window'));(s.openings||[]).forEach(q=>put(q,'open'));
   r.objects=(s.objects||[]).map(o=>{const g=rot(o.x,o.z),d=rot(o.dx,o.dz);return{x:g[0]-mx,y:g[1]-my,a:Math.atan2(d[1],d[0]),w:o.w,h:o.h,d:o.d,base:Math.max(0,o.y-o.h/2-base)}});
   clampOpen(r);r.scan={gap:r2(gap)};return r}
+// Famille de couleur d'une teinte, pour ranger le nuancier.
+const FAMILIES=['Blancs','Beiges','Jaunes','Oranges','Rouges','Roses','Violets','Bleus','Verts','Bruns','Gris','Noirs'];
+function family(hex){const[L,a,b]=lab(hex),C=Math.hypot(a,b),h=(Math.atan2(b,a)*180/Math.PI+360)%360;
+  if(L<22&&C<14)return'Noirs';if(L>89&&C<13)return'Blancs';if(C<7)return L>89?'Blancs':'Gris';
+  if(h>=105&&h<190)return'Verts';if(h>=190&&h<290)return'Bleus';if(h>=290&&h<325)return'Violets';
+  if(h>=325||h<18)return L>58||h>=325&&L>45?'Roses':'Rouges';
+  if(C<32)return L>62?(h<40&&C>12?'Roses':'Beiges'):'Bruns';
+  if(h<45)return L<32?'Bruns':L>68?'Roses':h<40||L<48?'Rouges':'Oranges';
+  if(h<78)return L<48?'Bruns':'Oranges';return L<42?'Bruns':'Jaunes'}
+// Mises en couleur : plusieurs propositions de teintes pour la même pièce.
+const snap=r=>structuredClone({walls:r.walls,ceiling:r.ceiling});
+function useScheme(r,i){r.schemes??=[{name:'Mise en couleur 1'}];r.si??=0;Object.assign(r.schemes[r.si],snap(r));
+  if(i>=r.schemes.length){r.schemes.push({name:'Mise en couleur '+(r.schemes.length+1),...snap(r)});i=r.schemes.length-1}
+  r.si=i;const c=structuredClone(r.schemes[i]);r.walls=r.points.map((_,k)=>c.walls[k]||{...c.walls[0]});r.ceiling=c.ceiling}
+function dropScheme(r){if(!(r.schemes?.length>1))return;const k=r.si;useScheme(r,k?k-1:1);r.schemes.splice(k,1);r.si=k?k-1:0}
 // Nuanciers : recherche et équivalences (écart CIE94, D65)
 const lab=h=>{const v=[1,3,5].map(i=>{const c=parseInt(h.substr(i,2),16)/255;return c<=.04045?c/12.92:((c+.055)/1.055)**2.4}),g=t=>t>.008856?Math.cbrt(t):7.787*t+16/116,
   x=g((.4124*v[0]+.3576*v[1]+.1805*v[2])/.95047),y=g(.2126*v[0]+.7152*v[1]+.0722*v[2]),z=g((.0193*v[0]+.1192*v[1]+.9505*v[2])/1.08883);return[116*y-16,500*(x-y),200*(y-z)]};
@@ -107,5 +131,5 @@ function parseChart(txt,brand){const out=[];for(const l of txt.replace(/^\ufeff/
   const i=c.findIndex((v,j)=>/^#[0-9a-f]{6}$/i.test(v)||j>=1&&/^[0-9a-f]{6}$/i.test(v));let hex,rest;
   if(i>=0){hex='#'+c[i].replace('#','');rest=c.filter((_,j)=>j!==i)}else{const t=c.slice(-3).map(Number);if(c.length<4||c.slice(-3).some(v=>v==='')||t.some(v=>!(v>=0&&v<=255)))continue;hex='#'+t.map(v=>Math.round(v).toString(16).padStart(2,'0')).join('');rest=c.slice(0,-3)}
   if(rest[0])out.push({brand,code:rest[0],name:rest[1]||'',hex:hex.toUpperCase()})}return out}
-return{lab,delta,search,nearest,parseChart,r2,uid,nx,dist,signed,room,wall,setLen,moveCorner,clampOpen,split,dropCorner,measure,takeoff,pots,COLORS,colorName,fromScan,PREP}})();
+return{FAMILIES,SUPPORTS,family,useScheme,dropScheme,moveWall,angle,inside,lab,delta,search,nearest,parseChart,r2,uid,nx,dist,signed,room,wall,setLen,moveCorner,clampOpen,split,dropCorner,measure,takeoff,pots,COLORS,colorName,fromScan,PREP}})();
 if(typeof module!=='undefined')module.exports=Core;

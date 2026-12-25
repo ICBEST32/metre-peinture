@@ -10,7 +10,7 @@ final class WebController: UIViewController, WKScriptMessageHandler, WKNavigatio
     private let store = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("projets.json")
 
-    override var preferredStatusBarStyle: UIStatusBarStyle { .darkContent }
+    override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -22,9 +22,9 @@ final class WebController: UIViewController, WKScriptMessageHandler, WKNavigatio
         web.uiDelegate = self
         web.scrollView.contentInsetAdjustmentBehavior = .never
         web.scrollView.isScrollEnabled = false
-        web.isOpaque = false // le fond blanc de la vue reste visible pendant le chargement
+        web.isOpaque = false // le fond vert de la vue reste visible pendant le chargement
         web.backgroundColor = .clear
-        view.backgroundColor = .white
+        view.backgroundColor = .brand
         view.addSubview(web)
         load()
     }

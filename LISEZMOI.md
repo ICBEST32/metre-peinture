@@ -1,6 +1,6 @@
 # Surfaceo
 
-Tracé ou scan d'une pièce, 14 349 teintes de nuanciers, couleurs en 3D, métré, quantités et devis PDF.
+Tracé ou scan d'une pièce, 14 349 teintes de nuanciers, couleurs et meubles en 3D, travaux, métré, devis PDF signé sur l'écran, fiche chantier et exports.
 
 - iPhone Pro : scan automatique au LiDAR (murs, portes, fenêtres).
 - Autres iPhone : relevé à la caméra. On vise chaque angle au sol puis le plafond, avec une loupe, une ligne verticale à aligner sur l'arête et une jauge qui se remplit tant que l'iPhone reste stable ; portes et fenêtres s'ajoutent à la main.
