@@ -1,6 +1,7 @@
 import ARKit
 import SceneKit
 import UIKit
+import simd
 
 /// Relevé d'une pièce à la caméra, pour les iPhone sans LiDAR : on vise chaque angle au sol, puis le plafond.
 final class MeasureController: UIViewController, ARSCNViewDelegate {
@@ -120,7 +121,9 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
         let flat = simd_float2(ray.direction.x, ray.direction.z)
         let along = simd_dot(flat, simd_normalize(to))
         guard along > 0.1 else { return nil }
-        let height = ray.origin.y + ray.direction.y * simd_length(to) / along - foot.y
+        let distance: Float = simd_length(to) / along
+        let top: Float = ray.origin.y + ray.direction.y * distance
+        let height: Float = top - foot.y
         return height > 1.5 && height < 8 ? height : nil
     }
 
@@ -210,10 +213,22 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
     }
 
     private func export(_ height: Float) {
-        let walls: [[String: Double]] = corners.indices.map { i in
-            let a = corners[i], b = corners[(i + 1) % corners.count], d = simd_normalize(b - a), m = (a + b) / 2
-            return ["x": Double(m.x), "z": Double(m.z), "y": Double(a.y + height / 2), "dx": Double(d.x),
-                    "dz": Double(d.z), "w": Double(simd_distance(a, b)), "h": Double(height), "d": 0]
+        var walls: [[String: Double]] = []
+        for i in corners.indices {
+            let a: simd_float3 = corners[i]
+            let b: simd_float3 = corners[(i + 1) % corners.count]
+            let direction: simd_float3 = simd_normalize(b - a)
+            let middle: simd_float3 = (a + b) * 0.5
+            var wall: [String: Double] = [:]
+            wall["x"] = Double(middle.x)
+            wall["y"] = Double(a.y + height * 0.5)
+            wall["z"] = Double(middle.z)
+            wall["dx"] = Double(direction.x)
+            wall["dz"] = Double(direction.z)
+            wall["w"] = Double(simd_distance(a, b))
+            wall["h"] = Double(height)
+            wall["d"] = 0
+            walls.append(wall)
         }
         guard let data = try? JSONSerialization.data(withJSONObject: ["walls": walls]) else { return }
         dismiss(animated: true) { self.onFinish?(String(decoding: data, as: UTF8.self)) }

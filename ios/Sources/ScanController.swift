@@ -1,5 +1,6 @@
 import RoomPlan
 import UIKit
+import simd
 
 /// Scan LiDAR d'une pièce avec RoomPlan d'Apple.
 @objc(ScanController)
@@ -94,10 +95,19 @@ final class ScanController: UIViewController, RoomCaptureViewDelegate {
 
     /// Centre, direction horizontale et dimensions de chaque élément, en mètres.
     private static func item(_ t: simd_float4x4, _ size: simd_float3) -> [String: Double] {
-        let length = max(hypot(t.columns.0.x, t.columns.0.z), 0.0001)
-        return ["x": Double(t.columns.3.x), "y": Double(t.columns.3.y), "z": Double(t.columns.3.z),
-                "dx": Double(t.columns.0.x / length), "dz": Double(t.columns.0.z / length),
-                "w": Double(size.x), "h": Double(size.y), "d": Double(size.z)]
+        let axis: simd_float4 = t.columns.0
+        let centre: simd_float4 = t.columns.3
+        let length: Float = max(simd_length(simd_float2(axis.x, axis.z)), 0.0001)
+        var out: [String: Double] = [:]
+        out["x"] = Double(centre.x)
+        out["y"] = Double(centre.y)
+        out["z"] = Double(centre.z)
+        out["dx"] = Double(axis.x / length)
+        out["dz"] = Double(axis.z / length)
+        out["w"] = Double(size.x)
+        out["h"] = Double(size.y)
+        out["d"] = Double(size.z)
+        return out
     }
 
     private static func export(_ room: CapturedRoom) throws -> String {
