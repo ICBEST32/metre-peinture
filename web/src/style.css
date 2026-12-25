@@ -70,3 +70,5 @@ dialog{border:0;padding:0;color:var(--ink);background:var(--bg);position:fixed;i
 body.boot header,body.boot main,body.boot #nav{visibility:hidden}
 @media(min-width:760px){.flotte{bottom:14px}.three{flex-direction:row}.tray{width:380px;height:100%!important;margin:0;border-radius:0;order:2}.grab{display:none}.tray>.in{padding-top:18px}.une{display:grid;grid-template-columns:1.2fr 1fr;align-items:center;gap:24px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+.maj{display:flex;align-items:center;gap:14px;margin:0 0 18px;padding:14px 16px;border-radius:20px;background:var(--sheet)}.maj div{flex:1}.maj b,.maj span{display:block}.maj span{color:var(--soft);font-size:15px}

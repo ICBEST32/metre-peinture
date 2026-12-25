@@ -1,7 +1,7 @@
 {
 const $=s=>document.querySelector(s),esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const f=(v,n=2)=>(+v).toLocaleString('fr-FR',{minimumFractionDigits:n,maximumFractionDigits:n}),eur=v=>f(v)+' €';
-const native=window.webkit?.messageHandlers?.app,KEY='metre-peinture-1';
+const droid=window.AndroidApp,native=droid?{postMessage:m=>droid.post(JSON.stringify(m))}:window.webkit?.messageHandlers?.app,KEY='metre-peinture-1';
 const today=()=>{const d=new Date();return`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
 const SET={company:'',address:'',phone:'',email:'',siret:'',vatNo:'',insurance:'',validity:30,terms:'Quantités mesurées hors ébrasements.',
  rate:42,margin:20,coats:2,yield:10,waste:5,pWall:11,pCeil:8,pPrimer:7,pRoll:32,rollM2:5.3,pProtect:.6,pPrep:.7,pSkirt:.5,pDoor:7,hProtect:.04,hPrep:.1,hPaint:.08,hCeil:.1,hPaper:.35,hSkirt:.08,hDoor:1.2,hStrip:.12,pTrash:80,refs:[],charts:[],favs:[],seq:1};
@@ -10,7 +10,7 @@ const meuble=(kind,x,y,a=0,id=Core.uid())=>{const[,,w,h,d,color]=View.FURN[kind]
 function sample(){const s={...SET,refs:[],charts:[],favs:[]},p=newPr('Exemple : salon',s),r=Core.room('Salon',[[0,0],[5.2,0],[5.2,3.9],[0,3.9]]);
  Object.assign(r.walls[0],{color:'#7D8471',ref:'RAL Classic 7033 Gris ciment'});[1,2,3].forEach(i=>Object.assign(r.walls[i],{color:'#E6D2B5',ref:'RAL Classic 1015 Ivoire clair'}));
  r.openings=[{id:'a',wall:1,type:'window',pos:1.95,w:1.6,h:1.35,sill:.9},{id:'b',wall:3,type:'door',pos:.8,w:.83,h:2.04,sill:0}];r.objects=[['tapis',2.5,2.3,0],['canape',2.5,3.1,180],['basse',2.5,2.1,0],['tv',2.5,.3,0],['plante',.5,.5,0],['fauteuil',4.3,2.2,250]].map(([k,x,y,a],i)=>meuble(k,x,y,a,'m'+i));p.rooms=[r];return{settings:s,projects:[p],cur:0}}
-let S;try{S=window.__saved||JSON.parse(localStorage.getItem(KEY))}catch{}
+let S,maj='';try{S=window.__saved||JSON.parse(droid?.saved()||localStorage.getItem(KEY))}catch{}
 if(!Array.isArray(S?.projects))S=sample();S.settings={...SET,...S.settings};S.settings.favs??=[];if(S.settings.terms==='Quantités mesurées hors ébrasements. Acompte de 30 % à la commande, solde à la fin des travaux.')S.settings.terms=SET.terms;
 for(const p of S.projects){p.deposit??=30;for(const r of p.rooms)for(const o of r.objects??=[])o.id??=Core.uid()}
 let route='accueil',dir=0,trayH=54,tab='piece',ri=0,sel=0,op=null,mode='dehors',before=false,undo=[],last=JSON.stringify(S),msg='',warned=false;
@@ -63,7 +63,7 @@ const used=()=>{const m=new Map;for(const r of pr().rooms)for(const w of[...r.wa
 const TYPES={door:'Porte',window:'Fenêtre',open:'Passage'};
 const FAMC={Blancs:'#F7F5EF',Beiges:'#DCCBAE',Jaunes:'#EBC33F',Oranges:'#E07A2F',Rouges:'#B5302B',Roses:'#E3A6B0',Violets:'#7C5A94',Bleus:'#3E6C9E',Verts:'#5B8A5E',Bruns:'#7A5237',Gris:'#9A9C9B',Noirs:'#1F2122'};
 const band=t=>`<div class="band"><h2>${t}</h2><label><select id="roomsel" data-b="room" aria-label="Espace">${pr().rooms.map((r,i)=>`<option value="${i}" ${i===ri?'selected':''}>${esc(r.name)}</option>`).join('')}<option value="+">+ Ajouter un espace</option></select></label></div>`;
-const empty=()=>`<div class="pad"><h2>Aucun espace</h2><p>${native?'Mesure la pièce avec l’iPhone ou saisis ses cotes.':'Ajoute une pièce, puis ajuste ses cotes.'}</p><div class="opt">${btn('scan','Mesurer avec l’iPhone','go block')}${btn('add','Pièce rectangulaire','block')}${btn('addL','Pièce en L','block')}</div></div>`;
+const empty=()=>`<div class="pad"><h2>Aucun espace</h2><p>${native?'Mesure la pièce à la caméra ou saisis ses cotes.':'Ajoute une pièce, puis ajuste ses cotes.'}</p><div class="opt">${btn('scan','Mesurer à la caméra','go block')}${btn('add','Pièce rectangulaire','block')}${btn('addL','Pièce en L','block')}</div></div>`;
 let fit;
 function plan(r){const P=r.points,W=Math.max(300,innerWidth),H=Math.min(innerHeight*.45,430),xs=P.map(p=>p[0]),ys=P.map(p=>p[1]),x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
  const k=fit?.drag?fit.k:Math.min((W-150)/(x1-x0||1),(H-104)/(y1-y0||1)),ox=fit?.drag?fit.ox:W/2-k*(x0+x1)/2,oy=fit?.drag?fit.oy:H/2-k*(y0+y1)/2;fit={...fit,k,ox,oy,W,H};
@@ -105,7 +105,7 @@ let pose3;function photographier(ms=60){clearTimeout(pose3);pose3=setTimeout(()=
 $('main').addEventListener('scroll',()=>{if(route==='accueil')photographier(120)},{passive:true});
 const V={
 accueil(){const P=S.projects.map((p,i)=>[p,i]),der=P[S.cur]||P.at(-1),reste=P.filter(x=>x!==der).reverse();
- return`<div class="pad accueil">${der?maquette(...der,'une'):'<p>Aucun chantier pour le moment. Crée le premier : une pièce, ses couleurs, et le devis suit.</p>'}${reste.length?`<h2>Autres chantiers</h2><div class="etagere">${reste.map(x=>maquette(...x)).join('')}</div>`:''}<div class="pied">${btn('neu','Nouveau chantier','go block')}</div></div>`},
+ return`<div class="pad accueil">${maj?`<div class="maj"><div><b>Mise à jour disponible</b><span>Version ${esc(maj)}. Tes chantiers sont conservés.</span></div>${btn('maj','Installer','go')}</div>`:''}${der?maquette(...der,'une'):'<p>Aucun chantier pour le moment. Crée le premier : une pièce, ses couleurs, et le devis suit.</p>'}${reste.length?`<h2>Autres chantiers</h2><div class="etagere">${reste.map(x=>maquette(...x)).join('')}</div>`:''}<div class="pied">${btn('neu','Nouveau chantier','go block')}</div></div>`},
 piece(){const r=rm();if(!r)return band('Espace')+empty();sel=typeof sel==='number'?Math.min(sel,r.points.length-1):0;const a=r.points[sel],L=Core.dist(a,Core.nx(r.points,sel)),ops=r.openings.map((o,i)=>[o,i]).filter(([o])=>o.wall===sel);
  return band('Modifier l’espace')+plan(r)+`<div class="pad"><p class="note">Glisse une flèche pour déplacer un mur, un angle pour le bouger, touche une cote pour la saisir.</p>${r.scan?.gap>.4?`<p>Le relevé a laissé un écart de ${f(r.scan.gap)} m entre deux murs. Vérifie les cotes avant de chiffrer.</p>`:''}
  <h2>Mur ${sel+1}</h2><div class="grid">${inp('len','Longueur (m)',Core.r2(L),{num:1})}${inp('r.height','Hauteur sous plafond (m)',r.height,{num:1})}</div>
@@ -211,9 +211,9 @@ document.addEventListener('change',async e=>{const t=e.target,b=t.dataset?.b;
 function paint(c,ref=''){near=null;const r=rm();if(sel==='ceiling'){r.ceiling.color=c;r.ceiling.ref=ref;r.ceiling.on=true}else if(typeof sel==='number'){r.walls[sel].color=c;r.walls[sel].ref=ref;if(r.walls[sel].finish==='none')r.walls[sel].finish='paint'}}
 document.addEventListener('input',e=>{if(e.target.id==='cust'){paint(e.target.value);if(rm())View.build(rm(),D3())}});
 const addRoom=pts=>{pr().rooms.push(Core.room('Pièce '+(pr().rooms.length+1),pts));ri=pr().rooms.length-1;sel=0;tab='piece';commit()};
-const A={plier(k){flou(`[data-a="plier:${k}"]`,()=>{plis[k]=!plis[k];render()})},tab(v){if(v===tab)return;mo=null;dir=Math.sign(TABS.indexOf(v)-TABS.indexOf(tab));tab=v;buzz('light');render()},go(v){route=v;dir=0;render()},
+const A={maj(){native?.postMessage({type:'update'})},plier(k){flou(`[data-a="plier:${k}"]`,()=>{plis[k]=!plis[k];render()})},tab(v){if(v===tab)return;mo=null;dir=Math.sign(TABS.indexOf(v)-TABS.indexOf(tab));tab=v;buzz('light');render()},go(v){route=v;dir=0;render()},
  open(i){const r=cadre(src);S.cur=+i;ri=sel=0;tab='piece';route='projet';dir=0;store(JSON.stringify(S));render();agrandir(r)},menu(){openSheet($('#menu'))},shut(){const d=[...document.querySelectorAll('dialog[open]')].at(-1);if(d&&!d.querySelector('.grab')._drag)shut(d)},traytoggle(){if(!A.moved)snap(trayH>40?26:54)},
- neu(){$('#nn').value=$('#nc').value='';openSheet($('#neu'))},mk(k){const p=newPr($('#nn').value.trim()||'Nouveau chantier',S.settings);p.client.name=$('#nc').value.trim();S.projects.push(p);S.cur=S.projects.length-1;ri=sel=0;tab='piece';route='projet';dir=0;shut($('#neu'));if(k==='scan'){commit();if(native)A.scan();else toast('La mesure à la caméra fonctionne dans l’application iPhone. Ici, choisis une forme et saisis ses cotes.')}else A[k]()},room(v){ri=+v;sel=0;render()},mode(v){mode=v;render()},before(){devoiler(()=>{before=!before;render()})},
+ neu(){$('#nn').value=$('#nc').value='';openSheet($('#neu'))},mk(k){const p=newPr($('#nn').value.trim()||'Nouveau chantier',S.settings);p.client.name=$('#nc').value.trim();S.projects.push(p);S.cur=S.projects.length-1;ri=sel=0;tab='piece';route='projet';dir=0;shut($('#neu'));if(k==='scan'){commit();if(native)A.scan();else toast('La mesure à la caméra fonctionne dans l’application iPhone ou Android. Ici, choisis une forme et saisis ses cotes.')}else A[k]()},room(v){ri=+v;sel=0;render()},mode(v){mode=v;render()},before(){devoiler(()=>{before=!before;render()})},
  undo(){if(!undo.length)return;S=JSON.parse(undo.pop());store(JSON.stringify(S));render()},
  mrot(v){const o=objet();o.a=Math.round((o.a*180/Math.PI+ +v)/5)*5%360*Math.PI/180;commit()},mcol(c){objet().color=c;commit()},mfin(){mo=null;render()},msel(i){mo=i;render();$('.tray .in').scrollTop=0},mcat(k){mc=k;render()},
  mdel(){const r=rm();r.objects=r.objects.filter(o=>o.id!==mo);mo=null;commit()},mdup(){const o={...objet(),id:Core.uid()};poser(o);rm().objects.push(o);mo=o.id;commit()},
@@ -239,7 +239,7 @@ const A={plier(k){flou(`[data-a="plier:${k}"]`,()=>{plis[k]=!plis[k];render()})}
  impchart(){$('#csv').click()},delchart(i){S.settings.charts.splice(+i,1);commit()},
  dupp(){shut($('#menu'));const c=structuredClone(pr()),n=newPr('',S.settings);Object.assign(c,{id:n.id,number:n.number,date:n.date,name:c.name+' (copie)'});S.projects.push(c);S.cur=S.projects.length-1;commit();toast('Copie créée : tu travailles dessus.')},
  delp(){shut($('#menu'));S.projects.splice(S.cur,1);S.cur=0;ri=sel=0;route='accueil';dir=0;save();render();toast('Chantier supprimé.',()=>A.undo())},
- scan(){fermer();if(native)native.postMessage({type:'scan'});else toast('Le scan fonctionne dans l’application iPhone. Ici, ajoute une pièce et saisis ses cotes.')},
+ scan(){fermer();if(native)native.postMessage({type:'scan'});else toast('La mesure à la caméra fonctionne dans l’application iPhone ou Android. Ici, ajoute une pièce et saisis ses cotes.')},
  export(){send(`surfaceo-${today()}.json`,new Blob([JSON.stringify(S,null,1)],{type:'application/json'}))},import(){$('#file').click()},
  async pdf(k){const p=pr(),t=Core.takeoff(p,S.settings);let im=[];try{if(View.supported()){const v=vuesDe(p);im=v.length?v.slice(0,2).map(x=>photo(x,900,560)):p.rooms.slice(0,2).map(r=>View.shot(r,{furniture:true}))}}catch{}
   const site=k==='pose',d=makePdf(p,S.settings,t,im,{site,sign:!site&&signe(p,t)==='ok'?p.sign:null});window.__pdf=d;await send(`${site?'Fiche-chantier':'Devis'}-${numero(p)}.pdf`,d.output('blob'));shut($('#exp'));toast(site?'Fiche chantier prête.':'Devis client prêt.')},
@@ -284,9 +284,12 @@ document.addEventListener('pointerdown',e=>{const q=e.target.closest?.('[data-m]
 document.addEventListener('pointermove',e=>{if(drag==null)return;const s=$('#plan'),q=new DOMPoint(e.clientX,e.clientY).matrixTransform(s.getScreenCTM().inverse()),z=v=>Math.round(v*20)/20;if(drag.n){const x=(q.x-fit.ox)/fit.k,y=(q.y-fit.oy)/fit.k,a=rm().points[drag.m],d=z((x-a[0])*drag.n[0]+(y-a[1])*drag.n[1]);if(d){Core.moveWall(rm(),drag.m,d);render()}return}Core.moveCorner(rm(),drag,z((q.x-fit.ox)/fit.k),z((q.y-fit.oy)/fit.k));render()});
 for(const x of['pointerup','pointercancel'])document.addEventListener(x,()=>{if(drag==null)return;drag=null;fit.drag=false;
  if(Core.signed(rm().points)<.2){S=JSON.parse(last);toast('Impossible : la pièce serait trop petite.')}commit()});
-// Appelé par l'application iPhone
+// Appelé par les applications iPhone et Android
 window.onScan=j=>{try{if(!pr()){S.projects.push(newPr('Nouveau chantier',S.settings));S.cur=0}route='projet';const r=Core.fromScan(typeof j==='string'?JSON.parse(j):j,'Pièce '+(pr().rooms.length+1));pr().rooms.push(r);ri=pr().rooms.length-1;sel=0;tab='piece';commit();buzz('success');for(const o of r.objects)o.id??=Core.uid();store(JSON.stringify(S));toast('Pièce mesurée. Contrôle une ou deux cotes au mètre.')}catch(e){toast(e.message)}};
-window.onNative=toast;
+window.onNative=m=>toast(m);
+window.onMaj=v=>{maj=v;if(route==='accueil')render()};
+// Bouton Retour d'Android : ferme le panneau ouvert, puis revient à l'accueil. Faux : quitter l'application.
+window.onBack=()=>{if(document.querySelector('dialog[open]')){A.shut();return true}if(route==='accueil')return false;A.go('accueil');return true};
 $('#aide').addEventListener('close',()=>{if(!S.settings.seen){S.settings.seen=true;store(JSON.stringify(S))}});
 addEventListener('resize',()=>{if(document.activeElement?.tagName==='INPUT')return;render();Sky.resize(headH())});
 const th=new MutationObserver(()=>{Sky.redraw();if(document.body.hasAttribute('data-3d'))render()});matchMedia('(prefers-color-scheme:dark)').addEventListener('change',()=>Sky.redraw());th.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});

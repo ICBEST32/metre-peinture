@@ -5,3 +5,10 @@ ios/build/
 ios/Payload/
 *.ipa
 *.xcodeproj/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.apk
+*.p12
+*.jks
