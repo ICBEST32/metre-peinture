@@ -17,7 +17,7 @@ targets:
         CFBundleDevelopmentRegion: fr
         CFBundleShortVersionString: "1.0"
         CFBundleVersion: "1"
-        UILaunchScreen: {}
+        UILaunchScreen: {UIColorName: Lancement}
         NSCameraUsageDescription: La caméra sert à mesurer la pièce.
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true

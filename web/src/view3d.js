@@ -19,6 +19,9 @@ const PAPERS={rayures:[.5,(g,n,c)=>{for(let i=0;i<4;i++){g.fillStyle=shade(c,-.1
  lin:[.3,(g,n,c)=>{const r=rnd(11);for(let i=0;i<n;i+=3){g.fillStyle=`rgba(0,0,0,${r()*.10})`;g.fillRect(i,0,2,n);g.fillStyle=`rgba(255,255,255,${r()*.13})`;g.fillRect(0,i,n,2)}}],
  terrazzo:[.8,(g,n,c)=>{const r=rnd(31);for(let i=0;i<150;i++){g.fillStyle=shade(c,[-.3,-.16,.4][i%3]);g.beginPath();const x=20+r()*(n-40),y=20+r()*(n-40);for(let k=0;k<5;k++){const a=k*1.26+r()*.6,d=5+r()*13;g.lineTo(x+Math.cos(a)*d,y+Math.sin(a)*d)}g.fill()}}]};
 function paper(p,c){return texture('p'+p+c,PAPERS[p][0],512,(g,n)=>{g.fillStyle=c;g.fillRect(0,0,n,n);PAPERS[p][1](g,n,c)})}
+// Fondu d'une teinte à l'autre
+const seen={};let fades=[],fr=0;function fade(m,k,c){const old=seen[k];seen[k]=c;if(!old||old===c||matchMedia('(prefers-reduced-motion:reduce)').matches)return;const b=m.color.clone();m.color.set(old);fades.push({m,a:m.color.clone(),b,t:performance.now()});if(!fr)fr=requestAnimationFrame(tick)}
+function tick(now){fr=0;fades=fades.filter(f=>{const t=Math.max(0,Math.min(1,(now-f.t)/420)),e=1-(1-t)**3;f.m.color.lerpColors(f.a,f.b,e);return t<1});R.render(scene,cam);if(fades.length)fr=requestAnimationFrame(tick)}
 let ao;const aoTex=()=>ao??=new THREE.CanvasTexture(canvas(256,(g,n)=>{g.fillStyle='#fff';g.fillRect(0,0,n,n);for(let i=0;i<30;i++){g.strokeStyle=`rgba(0,0,0,${.03*(1-i/30)**2*2})`;g.lineWidth=2*(i+1);g.strokeRect(0,0,n,n)}}));
 function init(el,pick){THREE=LIB.THREE;box=el;onPick=pick;
   if(!R){R=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});R.setPixelRatio(Math.min(devicePixelRatio,2));R.shadowMap.enabled=true;R.shadowMap.type=THREE.PCFShadowMap;
@@ -28,14 +31,14 @@ function init(el,pick){THREE=LIB.THREE;box=el;onPick=pick;
       q.setFromCamera(new THREE.Vector2((e.clientX-b.left)/b.width*2-1,1-(e.clientY-b.top)/b.height*2),cam);const h=q.intersectObjects(scene.children,true).find(x=>x.object.userData.sel!=null&&x.object.parent.visible);if(h)onPick(h.object.userData.sel)});
     const ro=new ResizeObserver(size);ro.observe(el);init.ro=ro}
   if(R.domElement.parentNode!==el){el.append(R.domElement);init.ro.disconnect();init.ro.observe(el)}size()}
-function size(){const w=box.clientWidth,h=box.clientHeight;if(!w||!h)return;R.setSize(w,h);cam.aspect=w/h;cam.fov=mode==='dedans'?(w<h?78:62):(w<h?58:42);cam.updateProjectionMatrix();draw()}
+function size(){const w=box.clientWidth,h=box.clientHeight;if(!w||!h)return;R.setSize(w,h);cam.aspect=w/h;cam.fov=mode==='dedans'?(w<h?78:62):(w<h?58:42);cam.updateProjectionMatrix();R.render(scene,cam)}
 function draw(){if(dirty||!R)return;dirty=true;requestAnimationFrame(()=>{dirty=false;R.render(scene,cam)})}
 function flat(shape,mat,sel){const g=new THREE.ShapeGeometry(shape);g.computeBoundingBox();const b=g.boundingBox,p=g.attributes.position,u=new Float32Array(p.count*2);
   for(let i=0;i<p.count;i++){u[2*i]=(p.getX(i)-b.min.x)/(b.max.x-b.min.x);u[2*i+1]=(p.getY(i)-b.min.y)/(b.max.y-b.min.y)}g.setAttribute('uv1',new THREE.BufferAttribute(u,2));
   const m=new THREE.Mesh(g,mat);m.receiveShadow=true;m.userData.sel=sel;return m}
 function mat(o){const m=new THREE.MeshStandardMaterial({roughness:.92,metalness:0,...o});m.aoMap=aoTex();m.aoMapIntensity=1;return m}
 function build(r,opt){if(!R)return;
-  scene.traverse(o=>{if(o.isMesh||o.isLine){o.geometry.dispose();o.material.dispose()}});scene.clear();
+  fades=[];scene.traverse(o=>{if(o.isMesh||o.isLine){o.geometry.dispose();o.material.dispose()}});scene.clear();
   scene.background=new THREE.Color(opt.bg);
   scene.add(new THREE.HemisphereLight('#ffffff','#e9e4dc',2.75));
   const P=r.points,H=r.height,xs=P.map(p=>p[0]),ys=P.map(p=>p[1]),cx=(Math.min(...xs)+Math.max(...xs))/2,cy=(Math.min(...ys)+Math.max(...ys))/2,span=Math.max(Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys),H);
@@ -48,7 +51,7 @@ function build(r,opt){if(!R)return;
     G.matrixAutoUpdate=false;G.matrix.makeBasis(new THREE.Vector3(dx,0,dy),new THREE.Vector3(0,1,0),new THREE.Vector3(-dy,0,dx)).setPosition(a[0],0,a[1]);
     const S=new THREE.Shape([[0,0],[L,0],[L,H],[0,H]].map(q=>new THREE.Vector2(...q)));
     ops.forEach(o=>{const l=Math.max(.002,o.pos-o.w/2),q=Math.min(L-.002,o.pos+o.w/2),y=Math.max(.002,o.sill),t=Math.min(H-.002,o.sill+o.h);if(q>l&&t>y)S.holes.push(new THREE.Path([[l,y],[l,t],[q,t],[q,y]].map(z=>new THREE.Vector2(...z))))});
-    const m=opt.before||w.finish==='none'?mat({color:white}):w.finish==='paper'?mat({map:paper(w.pattern,w.color)}):mat({color:w.color});
+    const m=opt.before||w.finish==='none'?mat({color:white}):w.finish==='paper'?mat({map:paper(w.pattern,w.color)}):mat({color:w.color});if(!opt.still&&!m.map)fade(m,r.id+i,opt.before||w.finish==='none'?white:w.color);
     if(opt.sel===i){m.emissive=new THREE.Color('#1D6FD8');m.emissiveIntensity=.13}G.add(flat(S,m,i));
     const slab=(x,y,W,h,z,c,d=.03)=>{const q=new THREE.Mesh(new THREE.BoxGeometry(W,h,d),new THREE.MeshStandardMaterial({color:c,roughness:.6}));q.position.set(x,y,z);q.userData.sel=i;G.add(q)};
     let cut=[[0,L]];ops.filter(o=>o.type!=='window').forEach(o=>{cut=cut.flatMap(([s,e])=>[[s,Math.min(e,o.pos-o.w/2)],[Math.max(s,o.pos+o.w/2),e]].filter(z=>z[1]-z[0]>.02))});
@@ -70,7 +73,7 @@ function frame(r,cx,cy,span){const inn=mode==='dedans';size();ctl.enableZoom=!in
   if(inn){const c=centre(r.points);cam.position.set(c[0],1.55,c[1]);ctl.target.set(c[0]-.007,1.549,c[1]-.007)}
   else{const d=(span+1.6)*(cam.aspect<1?1.1/Math.max(.62,cam.aspect):1.2)+.8;ctl.target.set(cx,r.height*.22,cy);cam.position.set(cx+d*.52,r.height*.4+d*.68,cy+d*.62)}ctl.update()}
 function shot(r,opt){ // image pour le devis
-  const host=document.createElement('div'),old=box;host.style.cssText='position:fixed;left:-2000px;top:0;width:900px;height:560px';document.body.append(host);init(host,onPick);key='';build(r,{...opt,mode:'dehors',sel:null,bg:'#ffffff'});hide();R.render(scene,cam);
+  const host=document.createElement('div'),old=box;host.style.cssText='position:fixed;left:-2000px;top:0;width:900px;height:560px';document.body.append(host);init(host,onPick);key='';build(r,{...opt,mode:'dehors',still:1,sel:null,bg:'#ffffff'});hide();R.render(scene,cam);
   const u=R.domElement.toDataURL('image/jpeg',.88);key='';if(old&&old!==host&&old.isConnected)init(old,onPick);host.remove();return u}
 const wrap=(r,o)=>{build(r,o);if(!wrap.on){wrap.on=1;ctl.addEventListener('change',hide)}};
 return{init,build:wrap,shot,FLOORS,PAPERS,reset(){key=''},supported(){try{return!!document.createElement('canvas').getContext('webgl2')}catch{return false}}}})();

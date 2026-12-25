@@ -10,6 +10,8 @@ final class WebController: UIViewController, WKScriptMessageHandler, WKNavigatio
     private let store = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("projets.json")
 
+    override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         let config = WKWebViewConfiguration()
@@ -20,7 +22,9 @@ final class WebController: UIViewController, WKScriptMessageHandler, WKNavigatio
         web.uiDelegate = self
         web.scrollView.contentInsetAdjustmentBehavior = .never
         web.scrollView.isScrollEnabled = false
-        view.backgroundColor = .systemBackground
+        web.isOpaque = false // évite l'éclair blanc avant l'animation d'ouverture
+        web.backgroundColor = .clear
+        view.backgroundColor = .brand
         view.addSubview(web)
         load()
     }
@@ -54,6 +58,12 @@ final class WebController: UIViewController, WKScriptMessageHandler, WKNavigatio
             guard let name = body["name"] as? String, let text = body["data"] as? String,
                   let data = Data(base64Encoded: text) else { return }
             share(name: name, data: data)
+        case "haptic":
+            if body["style"] as? String == "success" {
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+            } else {
+                UISelectionFeedbackGenerator().selectionChanged()
+            }
         case "scan":
             startScan()
         default:
