@@ -83,6 +83,43 @@ class ReleveTest {
         assertEquals(0, r.coins.size)
     }
 
+    @Test fun `retour au premier angle`() {
+        regarde(pieds[0], 3, grandSol)
+        pieds.take(3).forEach { ajoute(it) }
+        // Un angle encore à placer n'est pas attiré par le premier.
+        ajoute(pieds[3])
+        assertEquals(4, r.coins.size)
+        // À 15 cm du premier angle, la visée s'y accroche, puis tient jusqu'à 30 cm.
+        regarde(pieds[0] + V(0.15f, 0f, 0f))
+        assertTrue(r.surPremier)
+        assertEquals("Boucler la pièce", r.titre)
+        assertEquals(r.coins[0], r.visee)
+        regarde(pieds[0] + V(0.26f, 0f, 0f))
+        assertTrue(r.surPremier)
+        regarde(pieds[0] + V(0.5f, 0f, 0f))
+        assertFalse(r.surPremier)
+        // Même avec un gros tremblement, la pièce se ferme sans angle en double.
+        ajoute(pieds[0] + V(0.1f, 0f, 0f), 0.08f)
+        assertTrue(r.ferme)
+        assertEquals(4, r.coins.size)
+        // La hauteur se vise au-dessus du premier angle, là où l'on se trouve.
+        ajoute(V(0f, sol + 2.6f, 0f))
+        nombres("h").forEach { assertEquals(2.6f, it, 0.03f) }
+    }
+
+    @Test fun `angle intermediaire deja enregistre`() {
+        regarde(pieds[0], 3, grandSol)
+        pieds.forEach { ajoute(it) }
+        ajoute(pieds[1])
+        assertEquals(4, r.coins.size)
+        assertFalse(r.ferme)
+        assertFalse(r.occupe)
+        r.termine()
+        r.retire()
+        assertFalse(r.ferme)
+        assertEquals(4, r.coins.size)
+    }
+
     @Test fun `angle en double refuse`() {
         regarde(pieds[0], 3, grandSol)
         ajoute(pieds[0]); ajoute(pieds[0])

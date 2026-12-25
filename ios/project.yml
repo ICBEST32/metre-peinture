@@ -15,8 +15,8 @@ targets:
       properties:
         CFBundleDisplayName: Surfaceo
         CFBundleDevelopmentRegion: fr
-        CFBundleShortVersionString: "1.4"
-        CFBundleVersion: "6"
+        CFBundleShortVersionString: "1.5"
+        CFBundleVersion: "7"
         UILaunchScreen: {UIColorName: Lancement}
         NSCameraUsageDescription: La caméra sert à mesurer la pièce.
         UIFileSharingEnabled: true

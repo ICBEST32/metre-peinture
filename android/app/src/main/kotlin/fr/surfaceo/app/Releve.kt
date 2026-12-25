@@ -62,11 +62,14 @@ class Releve(private val hauteurObjectif: Float) {
     private var avis: Pair<String, Double>? = null
     private var vue = Vue(0.0, false, null, V(0f, 0f, 0f), V(0f, 0f, -1f))
     private var recherche = -1.0
+    /** Angle déjà placé sur lequel la visée est aimantée, ou -1. */
+    private var colle = -1
+    private var bouclee = false
 
     var ferme = false; private set
     var texte = "Démarrage de la caméra."; private set
     var progres = 0f; private set
-    /** Point visé au sol, pour la ligne verticale. */
+    /** Point visé au sol, aimanté sur un angle déjà placé quand il est tout près. */
     var visee: V? = null; private set
     var signal: Signal? = null; private set
     /** Relevé terminé, au format attendu par la page. */
@@ -75,6 +78,11 @@ class Releve(private val hauteurObjectif: Float) {
     val coins: List<V> get() = angles
     val solTrouve get() = niveau != null
     val occupe get() = tenue != null || calage != null
+    /** Assez d'angles pour revenir au premier. */
+    val peutBoucler get() = !ferme && angles.size >= 3
+    val surPremier get() = peutBoucler && colle == 0
+    /** Angle sous le plafond visé : là où se trouve l'utilisateur. */
+    private val pied get() = if (bouclee) angles.firstOrNull() else angles.lastOrNull()
     val pret get() = if (ferme) hauteurVisee() != null else visee != null
     private val proposeCalage
         get() = niveau == null && !occupe && recherche >= 0 && vue.temps - recherche > 5
@@ -83,6 +91,7 @@ class Releve(private val hauteurObjectif: Float) {
             occupe -> "Arrêter"
             ferme -> "Valider la hauteur"
             proposeCalage -> "Caler sur le sol"
+            surPremier -> "Boucler la pièce"
             else -> "Ajouter l’angle"
         }
 
@@ -94,7 +103,7 @@ class Releve(private val hauteurObjectif: Float) {
         if (recherche < 0) recherche = v.temps
         vue = v
         chercheSol()
-        visee = if (ferme || !v.suivi) null else point()
+        visee = if (ferme || !v.suivi) null else point()?.let(::aimante)
         if (tenue != null) mesure(pas) else if (calage != null) pose(pas) else consigne()
     }
 
@@ -107,13 +116,14 @@ class Releve(private val hauteurObjectif: Float) {
             calage = Calage(vue.oeil.y, vue.temps)
             return
         }
+        if (!ferme && colle > 0) return alerte(DEJA)
         avis = null
         tenue = Tenue(vue.temps)
         texte = "Ne bouge plus."
     }
 
     fun retire() {
-        if (ferme) ferme = false
+        if (ferme) { ferme = false; bouclee = false }
         else if (angles.isNotEmpty()) { angles.removeAt(angles.lastIndex); yeux.removeAt(yeux.lastIndex) }
         arrete(null)
     }
@@ -124,6 +134,15 @@ class Releve(private val hauteurObjectif: Float) {
         if (angles.size < 3) return
         ferme = true
         arrete(null)
+    }
+
+    /** Le premier angle est revisé : la pièce est fermée. */
+    private fun boucle() {
+        ferme = true
+        bouclee = true
+        visee = null
+        signal = Signal.SUCCES
+        consigne()
     }
 
     // Sol
@@ -206,12 +225,27 @@ class Releve(private val hauteurObjectif: Float) {
         consigne()
     }
 
+    /** Attire la visée vers un angle déjà placé : largement vers le premier pour boucler, à peine vers les autres. */
+    private fun aimante(p: V): V {
+        val avant = colle
+        colle = angles.indices.firstOrNull { i ->
+            val portee = when {
+                i == 0 && peutBoucler -> if (avant == 0) 0.3f else 0.2f
+                i == angles.lastIndex -> 0f
+                else -> 0.08f
+            }
+            (angles[i] - p).longueur() < portee
+        } ?: -1
+        if (surPremier && avant != 0 && signal == null) signal = Signal.TIC
+        return if (colle >= 0) angles[colle] else p
+    }
+
     // Mesure
 
     /** La jauge avance tant que la visée est stable, recule sinon, et attend si le suivi se perd. */
     private fun mesure(pas: Double) {
         val m = tenue ?: return
-        val p = if (!vue.suivi) null else if (ferme) hauteurVisee()?.let { V(0f, it, 0f) } else point()
+        val p = if (!vue.suivi) null else if (ferme) hauteurVisee()?.let { V(0f, it, 0f) } else visee
         var t = "Ne bouge plus."
         if (p != null) {
             m.perdu = 0.0
@@ -226,14 +260,14 @@ class Releve(private val hauteurObjectif: Float) {
             }
         } else {
             m.perdu += pas
-            t = vue.probleme ?: if (ferme) "Hauteur introuvable. Vise le haut du mur, juste au-dessus du dernier angle."
+            t = vue.probleme ?: if (ferme) "Hauteur introuvable. Vise le haut du mur, juste au-dessus de l’angle."
                 else "Sol introuvable. Filme une plinthe ou un pied de meuble en faisant un pas de côté."
             if (m.perdu > 4) return arrete(t)
         }
         if (m.stable >= 1 && m.points.size >= 8) {
             val r = milieu(m.points)
             arrete(null)
-            return if (ferme) exporte(r.y) else place(r)
+            return if (ferme) exporte(r.y) else if (surPremier) boucle() else place(r)
         }
         if (vue.temps - m.debut > 12) return arrete("Le téléphone bouge trop. Approche-toi, cale tes coudes et recommence.")
         progres = min(1.0, m.stable).toFloat()
@@ -247,7 +281,7 @@ class Releve(private val hauteurObjectif: Float) {
 
     /** Tremblement accepté d'environ 0,7° : il grandit avec la distance et une visée rasante. */
     private fun tolerance(p: V): Float {
-        val d = (vue.oeil - (if (ferme) angles.last() else p)).longueur()
+        val d = (vue.oeil - (if (ferme) pied ?: p else p)).longueur()
         val pente = if (ferme) 0.6f else max(0.25f, -vue.dir.y)
         return min(0.1f, max(0.025f, 0.012f * d / pente))
     }
@@ -269,6 +303,7 @@ class Releve(private val hauteurObjectif: Float) {
         if (angles.isNotEmpty() && (angles.last() - p).longueur() < 0.1f) {
             return alerte("Trop près de l’angle précédent : il faut au moins 10 cm.")
         }
+        if (angles.any { (it - p).longueur() < 0.08f }) return alerte(DEJA)
         angles += p
         yeux += vue.oeil
         signal = Signal.SUCCES
@@ -277,7 +312,7 @@ class Releve(private val hauteurObjectif: Float) {
 
     /** Hauteur visée à l'aplomb du dernier angle. */
     private fun hauteurVisee(): Float? {
-        val pied = angles.lastOrNull() ?: return null
+        val pied = pied ?: return null
         if (!vue.suivi) return null
         val vers = V(pied.x - vue.oeil.x, 0f, pied.z - vue.oeil.z)
         val le = V(vue.dir.x, 0f, vue.dir.z).dot(vers.unite())
@@ -292,13 +327,15 @@ class Releve(private val hauteurObjectif: Float) {
         avis?.let { if (it.second > vue.temps) { texte = it.first; return } }
         if (!vue.suivi) { texte = vue.probleme ?: "Filme la pièce en faisant un pas de côté."; return }
         if (ferme) {
-            texte = "Vise le plafond, juste au-dessus du dernier angle." + (hauteurVisee()?.let { "\nHauteur : " + metres(it) } ?: "")
+            texte = (if (bouclee) "Pièce bouclée. Vise le plafond, juste au-dessus de cet angle." else "Vise le plafond, juste au-dessus du dernier angle.") + (hauteurVisee()?.let { "\nHauteur : " + metres(it) } ?: "")
             return
         }
-        val p = point()
+        val p = visee
         val d = angles.lastOrNull()
         texte = when {
-            d != null -> "Vise l’angle suivant, au ras du sol, en suivant les murs." + (p?.let { "\nMur : " + metres((it - d).longueur()) + degres(it) } ?: "")
+            surPremier -> "Premier angle retrouvé. Touche Boucler la pièce."
+            colle > 0 -> DEJA
+            d != null -> (if (peutBoucler) "Vise l’angle suivant, ou reviens au point vert pour boucler." else "Vise l’angle suivant, au ras du sol, en suivant les murs.") + (p?.let { "\nMur : " + metres((it - d).longueur()) + degres(it) } ?: "")
             niveau != null -> "Vise un angle de la pièce, au ras du sol."
             proposeCalage -> "Le sol est trop uni. Touche Caler sur le sol, puis pose le téléphone debout par terre."
             else -> "Recherche du sol. Filme une plinthe ou un pied de meuble en faisant un pas de côté."
@@ -325,5 +362,9 @@ class Releve(private val hauteurObjectif: Float) {
                 m.x, a.y + h / 2, m.z, d.x, d.z, (b - a).longueur(), h
             )
         }
+    }
+
+    private companion object {
+        const val DEJA = "Angle déjà enregistré. Continue vers le suivant."
     }
 }

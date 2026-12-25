@@ -54,6 +54,17 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
     private var corners: [simd_float3] = []
     private var nodes: [[SCNNode]] = []
     private var closed = false
+    /// Pièce fermée en revisant le premier angle.
+    private var looped = false
+    /// Point visé au sol, aimanté sur un angle déjà placé quand il est tout près.
+    private var aimed: simd_float3?
+    /// Angle sur lequel la visée est aimantée.
+    private var snapped: Int?
+    private var canLoop: Bool { !closed && corners.count >= 3 }
+    private var onFirst: Bool { canLoop && snapped == 0 }
+    /// Angle sous le plafond visé : là où se trouve l'utilisateur.
+    private var foot: simd_float3? { looped ? corners.first : corners.last }
+    private let already = "Angle déjà enregistré. Continue vers le suivant."
     private var timer: Timer?
 
     override func viewDidLoad() {
@@ -162,6 +173,31 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
 
     /// Point visé sur le sol. Le niveau vient de toute l'image, donc la zone visée peut être unie.
     private func floorPoint() -> simd_float3? { floorLevel.flatMap { point(atLevel: $0) } }
+
+    /// Attire la visée vers un angle déjà placé : largement vers le premier pour boucler, à peine vers les autres.
+    private func updateAim() {
+        guard !closed, let raw = floorPoint() else {
+            aimed = nil
+            snapped = nil
+            return
+        }
+        let before = snapped
+        snapped = corners.indices.first { i in
+            let reach: Float
+            if i == 0 && canLoop { reach = before == 0 ? 0.3 : 0.2 } else { reach = i == corners.count - 1 ? 0 : 0.08 }
+            return simd_distance(corners[i], raw) < reach
+        }
+        if onFirst && before != 0 { UISelectionFeedbackGenerator().selectionChanged() }
+        aimed = snapped.map { corners[$0] } ?? raw
+    }
+
+    /// Le premier angle devient vert quand on peut y revenir, et grossit quand la visée s'y accroche.
+    private func showFirst() {
+        guard let dot = nodes.first?.first else { return }
+        let loop = corners.count >= 3
+        dot.geometry?.firstMaterial?.diffuse.contents = loop ? UIColor.systemGreen : UIColor.systemYellow
+        dot.simdScale = simd_float3(repeating: onFirst ? 2.2 : loop ? 1.6 : 1)
+    }
 
     /// Cherche le niveau du sol dans toute l'image, pas seulement sous la croix.
     private func updateFloor() {
@@ -304,7 +340,7 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
 
     /// Hauteur visée à l'aplomb du dernier angle.
     private func aimedHeight() -> Float? {
-        guard let ray, let foot = corners.last else { return nil }
+        guard let ray, let foot else { return nil }
         let to = simd_float2(foot.x - ray.origin.x, foot.z - ray.origin.z)
         let flat = simd_float2(ray.direction.x, ray.direction.z)
         let along = simd_dot(flat, simd_normalize(to))
@@ -346,9 +382,12 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
     private func tick() {
         loupe.show(scene.session.currentFrame, orientation: view.window?.windowScene?.interfaceOrientation ?? .portrait)
         updateFloor()
+        updateAim()
+        showFirst()
         if hold != nil { collect() } else if grounding != nil { settle() } else { refresh() }
-        let point = closed ? nil : floorPoint()
+        let point = closed ? nil : aimed
         pole.isHidden = point == nil
+        ring.onFirst = onFirst
         ring.ready = closed ? aimedHeight() != nil : point != nil
         preview?.removeFromParentNode()
         preview = nil
@@ -371,7 +410,7 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
         now.last = date
         var value: simd_float3?
         if tracked {
-            if closed { value = aimedHeight().map { simd_float3(0, $0, 0) } } else { value = floorPoint() }
+            if closed { value = aimedHeight().map { simd_float3(0, $0, 0) } } else { value = aimed }
         }
         var text = "Ne bouge plus."
         if let value {
@@ -394,7 +433,7 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
         if now.steady >= holdTime, now.points.count >= 8 {
             let result = middle(now.points)
             stopHold(nil)
-            if closed { export(result.y) } else { place(result) }
+            if closed { export(result.y) } else if onFirst { loop() } else { place(result) }
             return
         }
         if date.timeIntervalSince(now.start) > 12 {
@@ -411,7 +450,7 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
 
     /// Écart accepté pour un tremblement d'environ 0,7° : il grandit avec la distance et une visée rasante.
     private func tolerance(for value: simd_float3) -> Float {
-        guard let ray, let target = closed ? corners.last : value else { return 0.03 }
+        guard let ray, let target = closed ? foot : value else { return 0.03 }
         let distance: Float = simd_distance(ray.origin, target)
         let slope: Float = closed ? 0.6 : max(0.25, -ray.direction.y)
         return min(0.1, max(0.025, 0.012 * distance / slope))
@@ -419,7 +458,7 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
 
     /// Consigne quand la visée ne donne aucun point.
     private var missing: String {
-        closed ? "Hauteur introuvable. Vise le haut du mur, juste au-dessus du dernier angle."
+        closed ? "Hauteur introuvable. Vise le haut du mur, juste au-dessus de l'angle."
             : "Sol introuvable. Filme une plinthe ou un pied de meuble en faisant un pas de côté."
     }
 
@@ -439,12 +478,12 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
 
     private func updateTitle() {
         let title = hold != nil || grounding != nil ? "Arrêter" : closed ? "Valider la hauteur"
-            : offersGround ? "Caler sur le sol" : "Ajouter l'angle"
+            : offersGround ? "Caler sur le sol" : onFirst ? "Boucler la pièce" : "Ajouter l'angle"
         let end = closed ? "2,50 m" : "Fermer"
         if done.configuration?.title != end { done.configuration?.title = end }
         guard title != shownTitle else { return }
         shownTitle = title
-        let symbol = title == "Arrêter" ? "stop.fill" : closed ? "checkmark" : offersGround ? "arrow.down.to.line" : "plus"
+        let symbol = title == "Arrêter" ? "stop.fill" : closed ? "checkmark" : offersGround ? "arrow.down.to.line" : onFirst ? "checkmark" : "plus"
         UIView.transition(with: add, duration: 0.18, options: [.transitionCrossDissolve, .allowUserInteraction]) {
             self.add.configuration?.title = title
             self.add.configuration?.image = UIImage(systemName: symbol)
@@ -488,7 +527,7 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
         2. Mets la croix là où les deux murs touchent le sol. Sers-toi de la loupe.
         3. La ligne jaune verticale doit suivre l'arête du mur.
         4. Touche Ajouter l'angle et garde la croix en place jusqu'à ce que le cercle soit plein. Si tu bouges, il recule un peu puis repart.
-        5. Suis les murs dans l'ordre. N'ajoute pas le premier angle une deuxième fois : touche Fermer.
+        5. Suis les murs dans l'ordre, puis reviens au premier angle, en vert : la visée s'y accroche. Touche Boucler la pièce. Fermer fait la même chose sans y revenir.
 
         Sol blanc ou très uni : garde une plinthe, une porte ou un meuble dans l'image. Si le sol reste introuvable, touche Caler sur le sol et pose l'iPhone debout par terre une seconde.
 
@@ -510,13 +549,19 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
         }
         if closed {
             let height = aimedHeight()
-            info.text = "Vise le plafond, juste au-dessus du dernier angle."
+            info.text = (looped ? "Pièce bouclée. Vise le plafond, juste au-dessus de cet angle."
+                : "Vise le plafond, juste au-dessus du dernier angle.")
                 + (height.map { "\nHauteur : " + metres($0) } ?? "")
             return
         }
-        let point = floorPoint()
-        if let last = corners.last {
-            info.text = "Vise l'angle suivant, au ras du sol, en suivant les murs."
+        let point = aimed
+        if onFirst {
+            info.text = "Premier angle retrouvé. Touche Boucler la pièce."
+        } else if let snapped, snapped > 0 {
+            info.text = already
+        } else if let last = corners.last {
+            info.text = (canLoop ? "Vise l'angle suivant, ou reviens au point vert pour boucler."
+                : "Vise l'angle suivant, au ras du sol, en suivant les murs.")
                 + (point.map { "\nMur : " + metres(simd_distance($0, last)) + corner(to: $0) } ?? "")
         } else {
             info.text = floorLevel != nil ? "Vise un angle de la pièce, au ras du sol."
@@ -536,6 +581,10 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
         if hold != nil { return stopHold(nil) }
         if grounding != nil { return stopGrounding(nil) }
         if offersGround { return startGrounding() }
+        if !closed, let snapped, snapped > 0 {
+            warn(already)
+            return refresh()
+        }
         notice = nil
         hold = Hold()
         updateTitle()
@@ -545,6 +594,10 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
     private func place(_ point: simd_float3) {
         if let last = corners.last, simd_distance(last, point) < 0.1 {
             warn("Trop près de l'angle précédent : il faut au moins 10 cm.")
+            return refresh()
+        }
+        if corners.contains(where: { simd_distance($0, point) < 0.08 }) {
+            warn(already)
             return refresh()
         }
         corners.append(point)
@@ -560,6 +613,7 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
     @objc private func removeLast() {
         if closed {
             closed = false
+            looped = false
             nodes.removeLast().forEach { $0.removeFromParentNode() }
         } else if !corners.isEmpty {
             corners.removeLast()
@@ -567,6 +621,15 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
             nodes.removeLast().forEach { $0.removeFromParentNode() }
         }
         stopHold(nil)
+    }
+
+    /// Le premier angle est revisé : la pièce est fermée.
+    private func loop() {
+        finish()
+        looped = true
+        ring.success()
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        refresh()
     }
 
     @objc private func finish() {
@@ -664,8 +727,17 @@ final class RingView: UIView {
     var ready = false {
         didSet {
             guard ready != oldValue else { return }
-            track.strokeColor = UIColor.white.withAlphaComponent(ready ? 0.9 : 0.3).cgColor
+            paintTrack()
         }
+    }
+
+    /// Cercle vert quand la visée est accrochée au premier angle.
+    var onFirst = false {
+        didSet { if onFirst != oldValue { paintTrack() } }
+    }
+
+    private func paintTrack() {
+        track.strokeColor = (onFirst ? UIColor.systemGreen : UIColor.white.withAlphaComponent(ready ? 0.9 : 0.3)).cgColor
     }
 
     override init(frame: CGRect) {

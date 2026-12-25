@@ -274,6 +274,8 @@ class MesureActivity : Activity(), GLSurfaceView.Renderer {
             coins.lastOrNull()?.let { d -> trait(vp, d, p, true)?.let(traits::add) }
         }
         val points = coins.mapNotNull { ecran(vp, it) }
+        val premier = if (releve.peutBoucler) ecran(vp, coins.first()) else null
+        val surPremier = releve.surPremier
         val texte = releve.texte
         val titre = releve.titre
         val progres = releve.progres
@@ -285,6 +287,8 @@ class MesureActivity : Activity(), GLSurfaceView.Renderer {
             viseur.points = points
             viseur.progres = progres
             viseur.pret = pret
+            viseur.premier = premier
+            viseur.surPremier = surPremier
             viseur.loupe = loupe
             viseur.invalidate()
             if (info.text.toString() != texte) info.text = texte
@@ -329,7 +333,7 @@ class MesureActivity : Activity(), GLSurfaceView.Renderer {
                 "2. Mets la croix là où les deux murs touchent le sol. Sers-toi de la loupe.\n" +
                 "3. La ligne jaune verticale doit suivre l’arête du mur.\n" +
                 "4. Touche Ajouter l’angle et garde la croix en place jusqu’à ce que le cercle soit plein.\n" +
-                "5. Suis les murs dans l’ordre, puis touche Fermer sans refaire le premier angle.\n\n" +
+                "5. Suis les murs dans l’ordre, puis reviens au premier, en vert : la visée s’y accroche. Touche Boucler la pièce. Fermer fait la même chose sans y revenir.\n\n" +
                 "Sol blanc ou très uni : garde une plinthe, une porte ou un meuble dans l’image. Si le sol reste introuvable, " +
                 "touche Caler sur le sol et pose le téléphone debout par terre une seconde."
         ).show()

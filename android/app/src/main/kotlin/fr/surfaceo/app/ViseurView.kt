@@ -21,6 +21,9 @@ class ViseurView(context: Context) : View(context) {
     var progres = 0f
     var pret = false
     var loupe: FloatArray? = null
+    /** Premier angle à retrouver pour boucler, puis visée aimantée dessus. */
+    var premier: FloatArray? = null
+    var surPremier = false
 
     fun succes() { pulsation = System.currentTimeMillis(); invalidate() }
 
@@ -36,10 +39,19 @@ class ViseurView(context: Context) : View(context) {
         plein.color = JAUNE
         for (p in points) c.drawCircle(p[0], p[1], 7 * dp, plein)
 
+        premier?.let {
+            plein.color = VERT
+            c.drawCircle(it[0], it[1], (if (surPremier) 13 else 10) * dp, plein)
+            trait.color = VERT
+            trait.alpha = 150
+            trait.strokeWidth = 3 * dp
+            c.drawCircle(it[0], it[1], (if (surPremier) 24 else 18) * dp, trait)
+        }
+
         val age = (System.currentTimeMillis() - pulsation) / 450f
         val vif = age < 1 && android.animation.ValueAnimator.areAnimatorsEnabled()
         val r = 46 * dp * (if (vif) 1 + 0.2f * (1 - Math.abs(age * 2 - 1)) else 1f)
-        trait.color = Color.WHITE
+        trait.color = if (surPremier) VERT else Color.WHITE
         trait.alpha = if (pret) 230 else 80
         trait.strokeWidth = 4 * dp
         c.drawCircle(x, y, r, trait)

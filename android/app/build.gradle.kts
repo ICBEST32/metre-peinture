@@ -14,7 +14,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = (System.getenv("NUMERO") ?: "1").toInt()
-        versionName = "1.4"
+        versionName = "1.5"
     }
     signingConfigs {
         if (cle != null) create("officielle") {
