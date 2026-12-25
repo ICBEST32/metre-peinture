@@ -131,6 +131,7 @@ const A={tab(v){tab=v;try{sessionStorage.setItem('tab',v)}catch{}render()},room(
  all(){const r=rm(),w=r.walls[sel];r.walls=r.walls.map(()=>({...w}));commit()},
  addx(){pr().extras.push({id:Core.uid(),label:'',qty:1,unit:'u',pu:0});commit()},delx(i){pr().extras.splice(+i,1);commit()},
  addref(){S.settings.refs.push({name:'Nouvelle teinte',color:'#A7B8A8'});commit()},delref(i){S.settings.refs.splice(+i,1);commit()},
+ help(){$('#aide').showModal();$('.guide').scrollTop=0},helpclose(){$('#aide').close()},
  nu(){nuOpen(null)},near(){const r=rm();nuOpen(sel==='ceiling'?r.ceiling.color:r.walls[sel].color)},nuclose(){$('#nu').close()},numore(){nn+=200;nuRender()},
  nupick(i){const x=shown[+i];$('#nu').close();paint(x.hex,label(x));commit()},use(i){const[n,h]=used()[+i];paint(h,n);commit()},
  impchart(){$('#csv').click()},delchart(i){S.settings.charts.splice(+i,1);commit()},
@@ -153,7 +154,9 @@ for(const x of['pointerup','pointercancel'])document.addEventListener(x,()=>{if(
 // Appelé par l'application iPhone
 window.onScan=j=>{try{const r=Core.fromScan(typeof j==='string'?JSON.parse(j):j,'Pièce '+(pr().rooms.length+1));pr().rooms.push(r);ri=pr().rooms.length-1;sel=0;tab='piece';commit();toast('Pièce scannée. Contrôle une ou deux cotes au mètre.')}catch(e){toast(e.message)}};
 window.onNative=toast;
+$('#aide').addEventListener('close',()=>{if(!S.settings.seen){S.settings.seen=true;store(JSON.stringify(S))}});
 addEventListener('resize',()=>{if(tab==='piece'&&document.activeElement?.tagName!=='INPUT')render()});
 const th=new MutationObserver(()=>tab==='vue'&&render());th.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
 render();
+if(!S.settings.seen)A.help();
 }

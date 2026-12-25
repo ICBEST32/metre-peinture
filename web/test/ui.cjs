@@ -1,7 +1,7 @@
 const {chromium}=require('playwright'),fs=require('fs'),O=process.argv[2];(async()=>{const b=await chromium.launch({args:['--use-gl=swiftshader','--enable-unsafe-swiftshader']});
 const p=await b.newPage({viewport:{width:393,height:760}});const er=[];p.on('pageerror',e=>er.push(e.message));p.on('console',m=>m.type()==='error'&&er.push(m.text()));
 await p.goto('file://'+__dirname+'/../dist/index.html');const s=n=>p.screenshot({path:O+'/'+n+'.png'}),T=t=>p.click(`nav [data-a="tab:${t}"]`);
-await s('1');
+await s('15');await p.click('[data-a=helpclose]');await s('1');
 await p.fill('#len','6');await p.press('#len','Enter');await p.keyboard.press('Tab');await p.waitForTimeout(100);console.log('plan',await p.textContent('#plan'));
 const c=await p.locator('[data-c="2"]').boundingBox();await p.mouse.move(c.x+20,c.y+20);await p.mouse.down();await p.mouse.move(c.x-20,c.y-10,{steps:4});await p.mouse.up();console.log('drag',await p.textContent('#plan'));
 await p.click('#undo');await p.click('#undo');console.log('undo',await p.textContent('#plan'));
@@ -11,7 +11,7 @@ await T('metre');await s('4');await T('devis');await s('5');await p.fill('[id="p
 const [d]=await Promise.all([p.waitForEvent('download'),p.click('[data-a=pdf]')]);await d.saveAs(O+'/devis.pdf');
 await T('reglages');await s('6');
 await p.evaluate(()=>onScan({walls:[{x:0,z:0,dx:1,dz:0,w:5,h:2.5,y:0},{x:2.5,z:1.5,dx:0,dz:1,w:3,h:2.5,y:0},{x:0,z:3,dx:-1,dz:0,w:5,h:2.5,y:0},{x:-2.5,z:1.5,dx:0,dz:-1,w:3,h:2.5,y:0}],doors:[{x:0,z:3,dx:1,dz:0,w:.8,h:2,y:-.25}],windows:[],openings:[],objects:[{x:-1.5,z:.6,dx:1,dz:0,w:1.8,h:.8,d:.9,y:-.85}]}));await p.waitForTimeout(200);await s('7');await T('vue');await p.waitForTimeout(700);await s('8');
-await p.reload();console.log('rooms after reload',await p.evaluate(()=>JSON.parse(localStorage['metre-peinture-1']).projects[0].rooms.length));
+await p.reload();console.log('notice rouverte',await p.evaluate(()=>document.querySelector('#aide').open));console.log('rooms after reload',await p.evaluate(()=>JSON.parse(localStorage['metre-peinture-1']).projects[0].rooms.length));
 for(const w of[360,1100]){await p.setViewportSize({width:w,height:760});for(const t of['piece','vue','metre','devis','reglages']){await T(t);const o=await p.evaluate(()=>[document.querySelector('main').scrollWidth-document.querySelector('main').clientWidth,...[...document.querySelectorAll('main *')].filter(e=>!e.closest('.rooms')&&e.getBoundingClientRect().right>innerWidth+1).map(e=>e.id||e.tagName)]);if(o[0]>0||o.length>1)console.log('overflow',w,t,o.slice(0,5))}}
 await T('vue');await p.waitForTimeout(600);await s('9');await p.setViewportSize({width:393,height:760});await T('vue');await p.selectOption('#surf','0');await p.click('[data-a=nu]');await s('10');await p.fill('#nuq','7016');await s('11');await p.click('#nul button');await p.waitForTimeout(700);await s('12');console.log('ref',await p.evaluate(()=>JSON.parse(localStorage['metre-peinture-1']).projects[0].rooms[0].walls[0]));
 await p.click('[data-a=near]');await s('13');await p.click('[data-a=nuclose]');await T('metre');await s('14');await T('reglages');await p.setInputFiles('#csv',{name:'MaMarque.csv',mimeType:'text/csv',buffer:Buffer.from('A1;Été;#ABCDEF\nA2;Nuit;1;2;3')});await p.waitForTimeout(200);console.log(await p.textContent('#toast'),(await p.textContent('main')).includes('MaMarque'));await p.reload();console.log('persisté',await p.evaluate(()=>JSON.parse(localStorage['metre-peinture-1']).settings.charts.length));
