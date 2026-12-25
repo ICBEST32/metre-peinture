@@ -10,18 +10,26 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
     var onError: ((String) -> Void)?
 
     private let scene = ARSCNView()
-    private let info = UILabel()
-    private let undo = UIButton(configuration: .gray())
-    private let add = UIButton(configuration: .filled())
-    private let done = UIButton(configuration: .gray())
-    private let cancel = UIButton(configuration: .gray())
-    private let help = UIButton(configuration: .gray())
+    private let info = BubbleLabel()
+    private let ring = RingView()
+    private let undo = UIButton(configuration: .side())
+    private let add = UIButton(configuration: .main())
+    private let done = UIButton(configuration: .side())
+    private let cancel = UIButton(configuration: .side())
+    private let help = UIButton(configuration: .side())
     private let loupe = LoupeView()
     private let pole = SCNNode()
     private var preview: SCNNode?
-    private var samples: [simd_float3]?
-    private var ticks = 0
-    private var misses = 0
+    /// Mesure en cours : points gardés et temps passé stable.
+    private struct Hold {
+        var points: [simd_float3] = []
+        var steady: TimeInterval = 0
+        var lost: TimeInterval = 0
+        var last = Date()
+        let start = Date()
+    }
+    private var hold: Hold?
+    private let holdTime: TimeInterval = 1
     /// Niveau du sol, gardé dès qu'un plan est confirmé.
     private var floorLevel: Float?
     private var corners: [simd_float3] = []
@@ -47,12 +55,9 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
         scene.scene.rootNode.addChildNode(pole)
         info.numberOfLines = 0
         info.textAlignment = .center
-        info.textColor = .white
         info.font = .preferredFont(forTextStyle: .headline)
-        info.backgroundColor = UIColor.black.withAlphaComponent(0.65)
         cancel.configuration?.title = "Annuler"
         undo.configuration?.title = "Retirer"
-        add.configuration?.title = "Ajouter l'angle"
         done.configuration?.title = "Fermer"
         help.configuration?.title = "Aide"
         help.addTarget(self, action: #selector(showHelp), for: .touchUpInside)
@@ -64,7 +69,7 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
         let bar = UIStackView(arrangedSubviews: [undo, add, done])
         bar.spacing = 8
         bar.distribution = .fillProportionally
-        for item in [aim, info, cancel, help, loupe, bar] as [UIView] {
+        for item in [ring, aim, info, cancel, help, loupe, bar] as [UIView] {
             item.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(item)
         }
@@ -73,6 +78,9 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
             aim.centerXAnchor.constraint(equalTo: scene.centerXAnchor),
             aim.centerYAnchor.constraint(equalTo: scene.centerYAnchor),
             aim.widthAnchor.constraint(equalToConstant: 60), aim.heightAnchor.constraint(equalToConstant: 60),
+            ring.centerXAnchor.constraint(equalTo: scene.centerXAnchor),
+            ring.centerYAnchor.constraint(equalTo: scene.centerYAnchor),
+            ring.widthAnchor.constraint(equalToConstant: 104), ring.heightAnchor.constraint(equalToConstant: 104),
             help.topAnchor.constraint(equalTo: safe.topAnchor, constant: 8),
             help.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -16),
             loupe.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -16),
@@ -88,6 +96,7 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
             bar.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -12),
             bar.heightAnchor.constraint(equalToConstant: 50)
         ])
+        updateTitle()
         refresh()
     }
 
@@ -179,9 +188,10 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
 
     private func tick() {
         loupe.show(scene.session.currentFrame, orientation: view.window?.windowScene?.interfaceOrientation ?? .portrait)
-        if samples != nil { collect() } else { refresh() }
+        if hold != nil { collect() } else { refresh() }
         let point = closed ? nil : floorPoint()
         pole.isHidden = point == nil
+        ring.ready = closed ? aimedHeight() != nil : point != nil
         preview?.removeFromParentNode()
         preview = nil
         guard let point else { return }
@@ -194,41 +204,59 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
         }
     }
 
-    /// Relève la visée et garde la position médiane dès que l'iPhone est resté stable une seconde.
-    /// Les pertes brèves sont ignorées ; on abandonne après trois secondes environ.
+    /// La jauge avance tant que l'iPhone reste stable, recule s'il bouge et attend si la visée se perd.
+    /// Quand elle est pleine, la position médiane est gardée.
     private func collect() {
-        guard var list = samples else { return }
-        ticks += 1
+        guard var now = hold else { return }
+        let date = Date()
+        let step: TimeInterval = min(0.15, date.timeIntervalSince(now.last))
+        now.last = date
         var value: simd_float3?
         if trouble == nil {
             if closed { value = aimedHeight().map { simd_float3(0, $0, 0) } } else { value = floorPoint() }
         }
-        guard let value else {
-            misses += 1
-            if misses > 16 { stopSampling(trouble ?? missing) }
+        var text = "Ne bouge plus."
+        if let value {
+            now.lost = 0
+            if now.points.isEmpty || simd_distance(value, middle(now.points)) < tolerance(for: value) {
+                now.points.append(value)
+                now.steady += step
+            } else {
+                text = "Garde la croix sur l'angle."
+                now.steady = max(0, now.steady - step * 1.5)
+                now.points.removeFirst()
+                if now.steady == 0 { now.points = [value] } // nouvelle visée : on repart d'ici
+            }
+        } else {
+            now.lost += step
+            text = trouble ?? missing
+            if now.lost > 4 { return stopHold(text) }
+        }
+        hold = now
+        if now.steady >= holdTime, now.points.count >= 8 {
+            let result = middle(now.points)
+            stopHold(nil)
+            if closed { export(result.y) } else { place(result) }
             return
         }
-        misses = 0
-        list.append(value)
-        if list.count > 16 { list.removeFirst() }
-        samples = list
-        if list.count == 16 {
-            let middle = simd_float3(median(list.map(\.x)), median(list.map(\.y)), median(list.map(\.z)))
-            let spread = median(list.map { simd_distance($0, middle) })
-            if spread < tolerance(for: middle) {
-                stopSampling(nil)
-                if closed { export(middle.y) } else { place(middle) }
-                return
-            }
+        if date.timeIntervalSince(now.start) > 12 {
+            return stopHold("L'iPhone bouge trop. Approche-toi, cale tes coudes et recommence.")
         }
-        if ticks > 50 { stopSampling("L'iPhone bouge trop. Approche-toi, cale tes coudes et recommence.") }
+        ring.progress = CGFloat(min(1, now.steady / holdTime))
+        let left = String(format: "%.1f s", locale: Locale(identifier: "fr_FR"), max(0.1, holdTime - now.steady))
+        info.text = text + "\nEncore " + left
     }
 
-    /// Tremblement accepté : 2 cm de près, jusqu'à 4 cm de loin.
-    private func tolerance(for middle: simd_float3) -> Float {
-        guard let ray, let target = closed ? corners.last : middle else { return 0.02 }
+    private func middle(_ list: [simd_float3]) -> simd_float3 {
+        simd_float3(median(list.map(\.x)), median(list.map(\.y)), median(list.map(\.z)))
+    }
+
+    /// Écart accepté pour un tremblement d'environ 0,7° : il grandit avec la distance et une visée rasante.
+    private func tolerance(for value: simd_float3) -> Float {
+        guard let ray, let target = closed ? corners.last : value else { return 0.03 }
         let distance: Float = simd_distance(ray.origin, target)
-        return min(0.04, max(0.02, 0.012 * distance))
+        let slope: Float = closed ? 0.6 : max(0.25, -ray.direction.y)
+        return min(0.1, max(0.025, 0.012 * distance / slope))
     }
 
     /// Consigne quand la visée ne donne aucun point.
@@ -241,10 +269,17 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
 
     private var notice: (text: String, until: Date)?
 
-    private func stopSampling(_ text: String?) {
-        samples = nil
+    private func stopHold(_ text: String?) {
+        hold = nil
+        ring.progress = 0
+        updateTitle()
         if let text { warn(text) }
         refresh()
+    }
+
+    private func updateTitle() {
+        add.configuration?.title = hold != nil ? "Arrêter" : closed ? "Valider la hauteur" : "Ajouter l'angle"
+        done.configuration?.title = closed ? "2,50 m" : "Fermer"
     }
 
     private func warn(_ text: String) {
@@ -268,7 +303,7 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
         1. Approche-toi à 1 ou 2 mètres de l'angle.
         2. Mets la croix là où les deux murs touchent le sol. Sers-toi de la loupe.
         3. La ligne jaune verticale doit suivre l'arête du mur.
-        4. Touche Ajouter l'angle et reste immobile une seconde.
+        4. Touche Ajouter l'angle et garde la croix en place jusqu'à ce que le cercle soit plein. Si tu bouges, il recule un peu puis repart.
         5. Suis les murs dans l'ordre. N'ajoute pas le premier angle une deuxième fois : touche Fermer.
 
         Avec une plinthe, vise son pied, toujours de la même façon. Si un meuble cache l'angle, aligne la ligne jaune sur l'arête visible au-dessus du meuble.
@@ -311,12 +346,10 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
     @objc private func close() { dismiss(animated: true) }
 
     @objc private func addPoint() {
-        guard samples == nil else { return }
+        if hold != nil { return stopHold(nil) }
         notice = nil
-        samples = []
-        ticks = 0
-        misses = 0
-        add.isEnabled = false
+        hold = Hold()
+        updateTitle()
         info.text = "Ne bouge plus."
     }
 
@@ -330,35 +363,30 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
         added.forEach(scene.scene.rootNode.addChildNode)
         nodes.append(added)
         corners.append(point)
+        ring.success()
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         refresh()
     }
 
     @objc private func removeLast() {
-        samples = nil
         if closed {
             closed = false
-            add.configuration?.title = "Ajouter l'angle"
-            done.configuration?.title = "Fermer"
             nodes.removeLast().forEach { $0.removeFromParentNode() }
         } else if !corners.isEmpty {
             corners.removeLast()
             nodes.removeLast().forEach { $0.removeFromParentNode() }
         }
-        refresh()
+        stopHold(nil)
     }
 
     @objc private func finish() {
-        samples = nil
         if closed { return export(2.5) }
         guard corners.count >= 3, let first = corners.first, let last = corners.last else { return }
         closed = true
         let node = line(last, first)
         scene.scene.rootNode.addChildNode(node)
         nodes.append([node])
-        add.configuration?.title = "Valider la hauteur"
-        done.configuration?.title = "2,50 m"
-        refresh()
+        stopHold(nil)
     }
 
     private func ball(_ p: simd_float3) -> SCNNode {
@@ -397,6 +425,91 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
         }
         guard let data = try? JSONSerialization.data(withJSONObject: ["walls": walls]) else { return }
         dismiss(animated: true) { self.onFinish?(String(decoding: data, as: UTF8.self)) }
+    }
+}
+
+/// Consigne sur fond blanc, avec des marges.
+final class BubbleLabel: UILabel {
+    private let inset = UIEdgeInsets(top: 12, left: 16, bottom: 12, right: 16)
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = UIColor.white.withAlphaComponent(0.94)
+        textColor = .ink
+        layer.cornerRadius = 20
+        clipsToBounds = true
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) non utilisé") }
+
+    override func drawText(in rect: CGRect) { super.drawText(in: rect.inset(by: inset)) }
+
+    override func textRect(forBounds bounds: CGRect, limitedToNumberOfLines numberOfLines: Int) -> CGRect {
+        let rect = super.textRect(forBounds: bounds.inset(by: inset), limitedToNumberOfLines: numberOfLines)
+        return CGRect(x: rect.minX - inset.left, y: rect.minY - inset.top,
+                      width: rect.width + inset.left + inset.right, height: rect.height + inset.top + inset.bottom)
+    }
+}
+
+/// Jauge ronde autour de la croix : elle se remplit pendant que l'iPhone reste stable.
+final class RingView: UIView {
+    private let track = CAShapeLayer()
+    private let fill = CAShapeLayer()
+
+    var progress: CGFloat = 0 {
+        didSet {
+            CATransaction.begin()
+            CATransaction.setAnimationDuration(0.08)
+            fill.strokeEnd = progress
+            CATransaction.commit()
+        }
+    }
+
+    /// Cercle blanc quand un angle peut être ajouté, discret sinon.
+    var ready = false {
+        didSet {
+            guard ready != oldValue else { return }
+            track.strokeColor = UIColor.white.withAlphaComponent(ready ? 0.9 : 0.3).cgColor
+        }
+    }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        for item in [track, fill] {
+            item.fillColor = UIColor.clear.cgColor
+            item.lineCap = .round
+            layer.addSublayer(item)
+        }
+        track.lineWidth = 4
+        track.strokeColor = UIColor.white.withAlphaComponent(0.3).cgColor
+        fill.lineWidth = 9
+        fill.strokeColor = UIColor.accent.cgColor
+        fill.strokeEnd = 0
+        layer.shadowColor = UIColor.black.cgColor
+        layer.shadowOpacity = 0.35
+        layer.shadowRadius = 3
+        layer.shadowOffset = .zero
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) non utilisé") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let path = UIBezierPath(arcCenter: CGPoint(x: bounds.midX, y: bounds.midY), radius: bounds.width / 2 - 6,
+                                startAngle: -.pi / 2, endAngle: .pi * 1.5, clockwise: true).cgPath
+        track.path = path
+        fill.path = path
+    }
+
+    /// Éclair vert quand l'angle est enregistré.
+    func success() {
+        fill.strokeColor = UIColor.systemGreen.cgColor
+        progress = 1
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
+            self?.progress = 0
+            self?.fill.strokeColor = UIColor.accent.cgColor
+        }
     }
 }
 

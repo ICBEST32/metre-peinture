@@ -170,7 +170,7 @@ const A={tab(v){if(v===tab)return;dir=Math.sign(TABS.indexOf(v)-TABS.indexOf(tab
  dupp(){shut($('#menu'));const c=structuredClone(pr()),n=newPr('',S.settings);Object.assign(c,{id:n.id,number:n.number,date:n.date,name:c.name+' (copie)'});S.projects.push(c);S.cur=S.projects.length-1;commit();toast('Copie créée : tu travailles dessus.')},
  delp(){shut($('#menu'));S.projects.splice(S.cur,1);S.cur=0;ri=sel=0;route='accueil';dir=0;save();render();toast('Chantier supprimé.',()=>A.undo())},
  scan(){if(native)native.postMessage({type:'scan'});else toast('Le scan fonctionne dans l’application iPhone. Ici, ajoute une pièce et saisis ses cotes.')},
- export(){send(`metre-peinture-${today()}.json`,new Blob([JSON.stringify(S,null,1)],{type:'application/json'}))},import(){$('#file').click()},
+ export(){send(`surfaceo-${today()}.json`,new Blob([JSON.stringify(S,null,1)],{type:'application/json'}))},import(){$('#file').click()},
  async pdf(){const p=pr(),t=Core.takeoff(p,S.settings);let im=[];try{if(View.supported())im=p.rooms.slice(0,2).map(r=>View.shot(r,{furniture:false}))}catch{}
   const d=makePdf(p,S.settings,t,im);window.__pdf=d;await send(`Devis-${p.number.replace(/[^\w-]/g,'_')}.pdf`,d.output('blob'))}};
 async function send(name,blob){if(native){const u=await new Promise(r=>{const x=new FileReader();x.onload=()=>r(x.result);x.readAsDataURL(blob)});return native.postMessage({type:'share',name,data:u.split(',')[1]})}

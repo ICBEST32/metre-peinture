@@ -10,7 +10,7 @@ final class WebController: UIViewController, WKScriptMessageHandler, WKNavigatio
     private let store = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("projets.json")
 
-    override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
+    override var preferredStatusBarStyle: UIStatusBarStyle { .darkContent }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -22,9 +22,9 @@ final class WebController: UIViewController, WKScriptMessageHandler, WKNavigatio
         web.uiDelegate = self
         web.scrollView.contentInsetAdjustmentBehavior = .never
         web.scrollView.isScrollEnabled = false
-        web.isOpaque = false // évite l'éclair blanc avant l'animation d'ouverture
+        web.isOpaque = false // le fond blanc de la vue reste visible pendant le chargement
         web.backgroundColor = .clear
-        view.backgroundColor = .brand
+        view.backgroundColor = .white
         view.addSubview(web)
         load()
     }
@@ -97,7 +97,7 @@ final class WebController: UIViewController, WKScriptMessageHandler, WKNavigatio
         AVCaptureDevice.requestAccess(for: .video) { granted in
             DispatchQueue.main.async {
                 guard granted else {
-                    return self.tell("Autorise la caméra dans Réglages, puis Métré peinture.")
+                    return self.tell("Autorise la caméra dans Réglages, puis Surfaceo.")
                 }
                 guard self.presentedViewController == nil else { return }
                 let finish: (String) -> Void = { [weak self] json in self?.call("onScan", json) }

@@ -13,10 +13,10 @@ targets:
     info:
       path: Info.plist
       properties:
-        CFBundleDisplayName: Métré peinture
+        CFBundleDisplayName: Surfaceo
         CFBundleDevelopmentRegion: fr
-        CFBundleShortVersionString: "1.0"
-        CFBundleVersion: "1"
+        CFBundleShortVersionString: "1.1"
+        CFBundleVersion: "2"
         UILaunchScreen: {UIColorName: Lancement}
         NSCameraUsageDescription: La caméra sert à mesurer la pièce.
         UIFileSharingEnabled: true

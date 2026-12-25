@@ -11,8 +11,8 @@ final class ScanController: UIViewController, RoomCaptureViewDelegate {
     private var capture: RoomCaptureView!
     private var result: CapturedRoom?
     private var scanning = false
-    private let cancel = UIButton(configuration: .gray())
-    private let action = UIButton(configuration: .filled())
+    private let cancel = UIButton(configuration: .side())
+    private let action = UIButton(configuration: .main())
 
     override func viewDidLoad() {
         super.viewDidLoad()

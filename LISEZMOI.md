@@ -1,9 +1,9 @@
-# Métré peinture
+# Surfaceo
 
 Tracé ou scan d'une pièce, 14 349 teintes de nuanciers, couleurs en 3D, métré, quantités et devis PDF.
 
 - iPhone Pro : scan automatique au LiDAR (murs, portes, fenêtres).
-- Autres iPhone : relevé à la caméra. On vise chaque angle au sol puis le plafond, avec une loupe et une ligne verticale à aligner sur l'arête ; portes et fenêtres s'ajoutent à la main.
+- Autres iPhone : relevé à la caméra. On vise chaque angle au sol puis le plafond, avec une loupe, une ligne verticale à aligner sur l'arête et une jauge qui se remplit tant que l'iPhone reste stable ; portes et fenêtres s'ajoutent à la main.
 
 - `web/` : l'application (tout sauf le scan). `ios/` : l'application iPhone, qui l'embarque et ajoute le scan LiDAR.
 - L'application iPhone n'a pas encore été compilée ni essayée sur un appareil : le premier passage peut demander une correction.
