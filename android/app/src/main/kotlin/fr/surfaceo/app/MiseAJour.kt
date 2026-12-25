@@ -22,7 +22,7 @@ class MiseAJour(private val activite: Activity, private val dit: (String) -> Uni
             try {
                 val v = JSONObject(ouvre("$base/version.json").inputStream.bufferedReader().use { it.readText() })
                 if (v.getInt("code") > BuildConfig.VERSION_CODE) activite.runOnUiThread { trouve(v.getString("nom")) }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
                 // Sans réseau, on réessaiera à la prochaine ouverture.
             }
         }
@@ -50,7 +50,7 @@ class MiseAJour(private val activite: Activity, private val dit: (String) -> Uni
                     activite.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
                         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
                 activite.runOnUiThread { dit("Mise à jour impossible. Vérifie ta connexion et réessaie.") }
             } finally {
                 enCours = false

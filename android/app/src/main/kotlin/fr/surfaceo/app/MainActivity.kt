@@ -68,7 +68,7 @@ class MainActivity : Activity() {
                         @Suppress("DEPRECATION")
                         startActivityForResult(Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), FICHIER)
                         true
-                    } catch (_: android.content.ActivityNotFoundException) {
+                    } catch (e: android.content.ActivityNotFoundException) {
                         choix = null
                         false
                     }
@@ -107,7 +107,7 @@ class MainActivity : Activity() {
     /** Appelé par la page, sur un autre fil que l'affichage. */
     private inner class Pont {
         @JavascriptInterface
-        fun saved(): String = try { fichier.readFully().toString(Charsets.UTF_8) } catch (_: java.io.IOException) { "" }
+        fun saved(): String = try { fichier.readFully().toString(Charsets.UTF_8) } catch (e: java.io.IOException) { "" }
 
         @JavascriptInterface
         fun post(json: String) {
