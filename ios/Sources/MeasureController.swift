@@ -20,6 +20,10 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
     private let pole = SCNNode()
     private var preview: SCNNode?
     private var samples: [simd_float3]?
+    private var ticks = 0
+    private var misses = 0
+    /// Niveau du sol, gardé dès qu'un plan est confirmé.
+    private var floorLevel: Float?
     private var corners: [simd_float3] = []
     private var nodes: [[SCNNode]] = []
     private var closed = false
@@ -116,23 +120,33 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
         return (simd_make_float3(t.columns.3), -simd_normalize(simd_make_float3(t.columns.2)))
     }
 
+    /// Point visé sur un sol de niveau connu.
+    private func point(atLevel level: Float) -> simd_float3? {
+        guard let ray, ray.direction.y < -0.05 else { return nil }
+        let k: Float = (level - ray.origin.y) / ray.direction.y
+        return k > 0 && k < 15 ? ray.origin + ray.direction * k : nil
+    }
+
+    /// Premier plan horizontal visé. Un plan proche du téléphone est une table, pas le sol.
+    private func floorHit(_ target: ARRaycastQuery.Target) -> simd_float3? {
+        guard let ray else { return nil }
+        let query = ARRaycastQuery(origin: ray.origin, direction: ray.direction,
+                                   allowing: target, alignment: .horizontal)
+        guard let hit = scene.session.raycast(query).first else { return nil }
+        let point = simd_make_float3(hit.worldTransform.columns.3)
+        return point.y < ray.origin.y - 0.6 ? point : nil
+    }
+
     /// Le premier angle fixe le niveau du sol ; les suivants sont pris sur ce même niveau.
     private func floorPoint() -> simd_float3? {
-        if let level = corners.first?.y {
-            guard let ray, ray.direction.y < -0.05 else { return nil }
-            let k = (level - ray.origin.y) / ray.direction.y
-            return k > 0 && k < 15 ? ray.origin + ray.direction * k : nil
+        if let level = corners.first?.y { return point(atLevel: level) }
+        if let hit = floorHit(.existingPlaneGeometry) {
+            // On suit les petites corrections du plan, mais un plan plus haut est un meuble.
+            if let level = floorLevel, hit.y > level + 0.15 { return point(atLevel: level) }
+            floorLevel = hit.y
         }
-        guard let ray else { return nil }
-        for target in [ARRaycastQuery.Target.existingPlaneGeometry, .estimatedPlane] {
-            let query = ARRaycastQuery(origin: ray.origin, direction: ray.direction,
-                                       allowing: target, alignment: .horizontal)
-            // Un plan proche du téléphone est une table, pas le sol.
-            if let hit = scene.session.raycast(query).first, hit.worldTransform.columns.3.y < ray.origin.y - 0.6 {
-                return simd_make_float3(hit.worldTransform.columns.3)
-            }
-        }
-        return nil
+        if let level = floorLevel { return point(atLevel: level) }
+        return floorHit(.estimatedPlane)
     }
 
     /// Hauteur visée à l'aplomb du dernier angle.
@@ -180,20 +194,47 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
         }
     }
 
-    /// Relève la visée pendant une seconde et garde la position médiane, si l'iPhone n'a pas bougé.
+    /// Relève la visée et garde la position médiane dès que l'iPhone est resté stable une seconde.
+    /// Les pertes brèves sont ignorées ; on abandonne après trois secondes environ.
     private func collect() {
         guard var list = samples else { return }
+        ticks += 1
         var value: simd_float3?
-        if closed { value = aimedHeight().map { simd_float3(0, $0, 0) } } else { value = floorPoint() }
-        guard trouble == nil, let value else { return stopSampling("Visée perdue. Recommence sans bouger.") }
+        if trouble == nil {
+            if closed { value = aimedHeight().map { simd_float3(0, $0, 0) } } else { value = floorPoint() }
+        }
+        guard let value else {
+            misses += 1
+            if misses > 16 { stopSampling(trouble ?? missing) }
+            return
+        }
+        misses = 0
         list.append(value)
+        if list.count > 16 { list.removeFirst() }
         samples = list
-        guard list.count >= 16 else { return }
-        let middle = simd_float3(median(list.map(\.x)), median(list.map(\.y)), median(list.map(\.z)))
-        let spread = median(list.map { simd_distance($0, middle) })
-        guard spread < 0.012 else { return stopSampling("L'iPhone a bougé. Cale tes coudes et recommence.") }
-        stopSampling(nil)
-        if closed { export(middle.y) } else { place(middle) }
+        if list.count == 16 {
+            let middle = simd_float3(median(list.map(\.x)), median(list.map(\.y)), median(list.map(\.z)))
+            let spread = median(list.map { simd_distance($0, middle) })
+            if spread < tolerance(for: middle) {
+                stopSampling(nil)
+                if closed { export(middle.y) } else { place(middle) }
+                return
+            }
+        }
+        if ticks > 50 { stopSampling("L'iPhone bouge trop. Approche-toi, cale tes coudes et recommence.") }
+    }
+
+    /// Tremblement accepté : 2 cm de près, jusqu'à 4 cm de loin.
+    private func tolerance(for middle: simd_float3) -> Float {
+        guard let ray, let target = closed ? corners.last : middle else { return 0.02 }
+        let distance: Float = simd_distance(ray.origin, target)
+        return min(0.04, max(0.02, 0.012 * distance))
+    }
+
+    /// Consigne quand la visée ne donne aucun point.
+    private var missing: String {
+        closed ? "Hauteur introuvable. Vise le haut du mur, juste au-dessus du dernier angle."
+            : "Sol introuvable. Tiens l'iPhone plus haut, incline-le vers le sol et filme quelques secondes."
     }
 
     private func median(_ values: [Float]) -> Float { values.sorted()[values.count / 2] }
@@ -202,11 +243,13 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
 
     private func stopSampling(_ text: String?) {
         samples = nil
-        if let text {
-            notice = (text, Date().addingTimeInterval(2.5))
-            UINotificationFeedbackGenerator().notificationOccurred(.warning)
-        }
+        if let text { warn(text) }
         refresh()
+    }
+
+    private func warn(_ text: String) {
+        notice = (text, Date().addingTimeInterval(3))
+        UINotificationFeedbackGenerator().notificationOccurred(.warning)
     }
 
     /// Angle formé avec le mur précédent.
@@ -236,17 +279,19 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
     }
 
     private func refresh() {
+        // Le bouton reste actif : s'il se grisait à chaque perte du sol, l'appui serait annulé.
+        add.isEnabled = true
+        undo.isEnabled = !corners.isEmpty
+        done.isEnabled = corners.count >= 3
         if let notice, notice.until > Date() { info.text = notice.text; return }
         if let trouble {
             info.text = trouble
-            add.isEnabled = false
             return
         }
         if closed {
             let height = aimedHeight()
             info.text = "Vise le plafond, juste au-dessus du dernier angle."
                 + (height.map { "\nHauteur : " + metres($0) } ?? "")
-            add.isEnabled = height != nil
             return
         }
         let point = floorPoint()
@@ -259,9 +304,6 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
         if let point, let ray, simd_distance(point, ray.origin) > 4 {
             info.text = (info.text ?? "") + "\nApproche-toi pour être précis."
         }
-        add.isEnabled = point != nil
-        undo.isEnabled = !corners.isEmpty
-        done.isEnabled = corners.count >= 3
     }
 
     // MARK: Actions
@@ -272,11 +314,17 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
         guard samples == nil else { return }
         notice = nil
         samples = []
+        ticks = 0
+        misses = 0
+        add.isEnabled = false
         info.text = "Ne bouge plus."
     }
 
     private func place(_ point: simd_float3) {
-        if let last = corners.last, simd_distance(last, point) < 0.1 { return }
+        if let last = corners.last, simd_distance(last, point) < 0.1 {
+            warn("Trop près de l'angle précédent : il faut au moins 10 cm.")
+            return refresh()
+        }
         var added = [ball(point)]
         if let last = corners.last { added.append(line(last, point)) }
         added.forEach(scene.scene.rootNode.addChildNode)
