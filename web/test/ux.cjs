@@ -5,7 +5,7 @@ const p=await neuf(),w=t=>p.waitForTimeout(t),s=n=>O&&p.screenshot({path:O+'/'+n
 // Loi de Fitts et point focal unique
 const petits=[],controle=async n=>{const r=await p.evaluate(()=>{const top=document.querySelector('dialog[open]')||document;const v=e=>{const r=e.getBoundingClientRect();return r.width&&r.height&&e.checkVisibility({visibilityProperty:true,opacityProperty:true})};
  return{petit:[...top.querySelectorAll('button,select,input:not([type=checkbox])')].filter(e=>v(e)&&!e.matches('.grab')).map(e=>[e.dataset.a||e.id,Math.round(e.getBoundingClientRect().width),Math.round(e.getBoundingClientRect().height)]).filter(x=>x[1]<44||x[2]<44),go:[...top.querySelectorAll('.go')].filter(v).map(e=>e.textContent)}});petits.push(...r.petit.map(x=>n+' '+x));A(r.go.length<=1,n+' a plusieurs actions principales : '+r.go)};
-await controle('accueil');await s('u0');
+await controle('accueil');A.equal(await p.locator('.card img[src^="data:image"]').count(),1,'maquette du chantier');await s('u0');
 // Agrandir au lieu de remplacer
 await p.click('[data-a=neu]');await w(120);A((await p.evaluate(()=>document.querySelector('#neu').getAnimations().length))>0,'panneau agrandi depuis le bouton');await s('u1');await w(450);await controle('nouveau');await p.click('#neu .grab');await w(450);A(!await p.evaluate(()=>document.querySelector('#neu').open));
 await p.click('.card');await w(90);A.equal(await p.locator('.fiche').count(),1);await w(700);A.equal(await p.locator('.fiche').count(),0);await controle('espace');
