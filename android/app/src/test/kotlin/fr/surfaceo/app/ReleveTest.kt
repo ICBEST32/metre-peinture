@@ -87,11 +87,16 @@ class ReleveTest {
         regarde(pieds[0], 3, grandSol)
         pieds.take(3).forEach { ajoute(it) }
         // Un angle encore à placer n'est pas attiré par le premier.
+        regarde(pieds[3])
+        assertEquals(4, r.zone.size)
+        assertFalse(r.toutVert)
         ajoute(pieds[3])
         assertEquals(4, r.coins.size)
         // À 15 cm du premier angle, la visée s'y accroche, puis tient jusqu'à 30 cm.
         regarde(pieds[0] + V(0.15f, 0f, 0f))
         assertTrue(r.surPremier)
+        assertTrue(r.toutVert)
+        assertEquals(4, r.zone.size)
         assertEquals("Boucler la pièce", r.titre)
         assertEquals(r.coins[0], r.visee)
         regarde(pieds[0] + V(0.26f, 0f, 0f))
@@ -102,6 +107,8 @@ class ReleveTest {
         ajoute(pieds[0] + V(0.1f, 0f, 0f), 0.08f)
         assertTrue(r.ferme)
         assertEquals(4, r.coins.size)
+        assertTrue(r.toutVert)
+        assertEquals(r.coins, r.zone)
         // La hauteur se vise au-dessus du premier angle, là où l'on se trouve.
         ajoute(V(0f, sol + 2.6f, 0f))
         nombres("h").forEach { assertEquals(2.6f, it, 0.03f) }

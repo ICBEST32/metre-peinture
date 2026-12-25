@@ -276,6 +276,8 @@ class MesureActivity : Activity(), GLSurfaceView.Renderer {
         val points = coins.mapNotNull { ecran(vp, it) }
         val premier = if (releve.peutBoucler) ecran(vp, coins.first()) else null
         val surPremier = releve.surPremier
+        val solVu = contourVu(vp, releve.zone)
+        val toutVert = releve.toutVert
         val texte = releve.texte
         val titre = releve.titre
         val progres = releve.progres
@@ -289,6 +291,8 @@ class MesureActivity : Activity(), GLSurfaceView.Renderer {
             viseur.pret = pret
             viseur.premier = premier
             viseur.surPremier = surPremier
+            viseur.zone = solVu
+            viseur.toutVert = toutVert
             viseur.loupe = loupe
             viseur.invalidate()
             if (info.text.toString() != texte) info.text = texte
@@ -310,6 +314,24 @@ class MesureActivity : Activity(), GLSurfaceView.Renderer {
     private fun pixels(c: FloatArray) = floatArrayOf((c[0] / c[3] + 1) / 2 * largeur, (1 - c[1] / c[3]) / 2 * hauteur)
 
     private fun ecran(vp: FloatArray, p: V) = projette(vp, p).takeIf { it[3] > 0.05f }?.let(::pixels)
+
+    /** Projette le contour du sol, en coupant ce qui passe derrière le téléphone. */
+    private fun contourVu(vp: FloatArray, contour: List<V>): FloatArray {
+        val min = 0.05f
+        val sommets = contour.map { projette(vp, it) }
+        val r = ArrayList<Float>()
+        fun garde(c: FloatArray) = pixels(c).forEach { r.add(it) }
+        for (i in sommets.indices) {
+            val a = sommets[i]
+            val b = sommets[(i + 1) % sommets.size]
+            if (a[3] >= min) garde(a)
+            if ((a[3] >= min) != (b[3] >= min)) {
+                val k = (min - a[3]) / (b[3] - a[3])
+                garde(FloatArray(4) { a[it] + (b[it] - a[it]) * k })
+            }
+        }
+        return r.toFloatArray()
+    }
 
     /** Projette un segment en coupant la partie qui passe derrière le téléphone. */
     private fun trait(vp: FloatArray, a: V, b: V, leger: Boolean): Trait? {

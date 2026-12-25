@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.view.View
 
 /** Trait déjà projeté à l'écran, en pixels. */
@@ -24,19 +25,33 @@ class ViseurView(context: Context) : View(context) {
     /** Premier angle à retrouver pour boucler, puis visée aimantée dessus. */
     var premier: FloatArray? = null
     var surPremier = false
+    /** Contour du sol à l'écran, x et y à la suite. */
+    var zone: FloatArray = FloatArray(0)
+    var toutVert = false
+    private val contour = Path()
 
     fun succes() { pulsation = System.currentTimeMillis(); invalidate() }
 
     override fun onDraw(c: Canvas) {
         val x = width / 2f
         val y = height / 2f
+        val teinte = if (toutVert) VERT else JAUNE
+        if (zone.size >= 6) {
+            contour.rewind()
+            contour.moveTo(zone[0], zone[1])
+            for (i in 2 until zone.size step 2) contour.lineTo(zone[i], zone[i + 1])
+            contour.close()
+            plein.color = teinte
+            plein.alpha = if (toutVert) 95 else 55
+            c.drawPath(contour, plein)
+        }
         for (t in traits) {
-            trait.color = JAUNE
+            trait.color = teinte
             trait.alpha = if (t.leger) 150 else 255
             trait.strokeWidth = 4 * dp
             c.drawLine(t.x1, t.y1, t.x2, t.y2, trait)
         }
-        plein.color = JAUNE
+        plein.color = teinte
         for (p in points) c.drawCircle(p[0], p[1], 7 * dp, plein)
 
         premier?.let {

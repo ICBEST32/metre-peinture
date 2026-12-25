@@ -81,6 +81,15 @@ class Releve(private val hauteurObjectif: Float) {
     /** Assez d'angles pour revenir au premier. */
     val peutBoucler get() = !ferme && angles.size >= 3
     val surPremier get() = peutBoucler && colle == 0
+    /** La pièce est bouclée, ou sur le point de l'être : tout s'affiche en vert. */
+    val toutVert get() = ferme || surPremier
+    /** Contour du sol à remplir, avec le point visé tant que la pièce est ouverte. */
+    val zone: List<V>
+        get() {
+            val p = visee
+            val l = if (ferme || p == null || colle >= 0) angles.toList() else angles + p
+            return if (l.size >= 3) l else emptyList()
+        }
     /** Angle sous le plafond visé : là où se trouve l'utilisateur. */
     private val pied get() = if (bouclee) angles.firstOrNull() else angles.lastOrNull()
     val pret get() = if (ferme) hauteurVisee() != null else visee != null

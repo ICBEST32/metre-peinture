@@ -60,6 +60,8 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
     private var aimed: simd_float3?
     /// Angle sur lequel la visée est aimantée.
     private var snapped: Int?
+    /// Sol de la pièce, rempli en transparence.
+    private let area = SCNNode()
     private var canLoop: Bool { !closed && corners.count >= 3 }
     private var onFirst: Bool { canLoop && snapped == 0 }
     /// Angle sous le plafond visé : là où se trouve l'utilisateur.
@@ -83,6 +85,10 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
         pole.geometry = stick
         pole.isHidden = true
         scene.scene.rootNode.addChildNode(pole)
+        // Le contour est dessiné en centimètres dans un plan vertical, puis couché sur le sol.
+        area.simdScale = simd_float3(repeating: 0.01)
+        area.simdOrientation = simd_quatf(angle: .pi / 2, axis: simd_float3(1, 0, 0))
+        scene.scene.rootNode.addChildNode(area)
         info.numberOfLines = 0
         info.textAlignment = .center
         info.font = .preferredFont(forTextStyle: .headline)
@@ -191,11 +197,42 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
         aimed = snapped.map { corners[$0] } ?? raw
     }
 
+    /// La pièce est bouclée, ou sur le point de l'être : tout s'affiche en vert.
+    private var tint: UIColor { closed || onFirst ? .systemGreen : .systemYellow }
+
+    /// Remplit le sol relevé, avec le point visé tant que la pièce est ouverte.
+    private func showArea() {
+        var outline: [simd_float3] = corners
+        if !closed, snapped == nil, let aimed { outline.append(aimed) }
+        guard outline.count >= 3, let first = outline.first else {
+            area.geometry = nil
+            return
+        }
+        let path = UIBezierPath()
+        for (i, p) in outline.enumerated() {
+            let spot = CGPoint(x: CGFloat(p.x - first.x) * 100, y: CGFloat(p.z - first.z) * 100)
+            if i == 0 { path.move(to: spot) } else { path.addLine(to: spot) }
+        }
+        path.close()
+        let shape = SCNShape(path: path, extrusionDepth: 0)
+        let paint = SCNMaterial()
+        paint.lightingModel = .constant
+        paint.diffuse.contents = tint
+        paint.transparency = closed || onFirst ? 0.38 : 0.22
+        paint.isDoubleSided = true
+        paint.writesToDepthBuffer = false
+        shape.materials = [paint]
+        area.geometry = shape
+        area.simdPosition = first + simd_float3(0, 0.002, 0)
+    }
+
     /// Le premier angle devient vert quand on peut y revenir, et grossit quand la visée s'y accroche.
     private func showFirst() {
+        for node in nodes.joined() { node.geometry?.firstMaterial?.diffuse.contents = tint }
+        pole.geometry?.firstMaterial?.diffuse.contents = tint
         guard let dot = nodes.first?.first else { return }
         let loop = corners.count >= 3
-        dot.geometry?.firstMaterial?.diffuse.contents = loop ? UIColor.systemGreen : UIColor.systemYellow
+        if loop { dot.geometry?.firstMaterial?.diffuse.contents = UIColor.systemGreen }
         dot.simdScale = simd_float3(repeating: onFirst ? 2.2 : loop ? 1.6 : 1)
     }
 
@@ -384,6 +421,7 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
         updateFloor()
         updateAim()
         showFirst()
+        showArea()
         if hold != nil { collect() } else if grounding != nil { settle() } else { refresh() }
         let point = closed ? nil : aimed
         pole.isHidden = point == nil
@@ -396,6 +434,7 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
         if let last = corners.last, simd_distance(last, point) > 0.05 {
             let node = line(last, point)
             node.opacity = 0.55
+            node.geometry?.firstMaterial?.diffuse.contents = tint
             scene.scene.rootNode.addChildNode(node)
             preview = node
         }
