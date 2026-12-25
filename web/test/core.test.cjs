@@ -1,4 +1,6 @@
 const C=require('./core.cjs'),A=require('assert');
+for(const[h,c,n,f]of[['#F9A800','1003','Jaune de sécurité','Jaunes'],['#5E2028','3005','Rouge vin','Rouges'],['#00387B','5002','Bleu outremer','Bleus'],['#26392F','6012','Vert noir','Verts'],['#D0B084','1001','Beige','Beiges']]){A.equal(C.family(h,'RAL Classic',c,n),f)}
+for(const[h,f]of[['#F9A800','Jaunes'],['#5E2028','Rouges'],['#20214F','Bleus'],['#FFFFFF','Blancs'],['#0A0A0A','Noirs'],['#808080','Gris'],['#6B4A2F','Bruns'],['#2E7D32','Verts']])A.equal(C.family(h),f,h);
 const near=(a,b,t=.02)=>A(Math.abs(a-b)<=t,a+' ≠ '+b);
 let r=C.room('A',[[0,0],[4,0],[4,3],[0,3]]);A(C.signed(r.points)>0);
 r.openings.push({id:'d',wall:0,type:'door',pos:1,w:.8,h:2,sill:0},{id:'f',wall:1,type:'window',pos:1.5,w:1.2,h:1.2,sill:.9});

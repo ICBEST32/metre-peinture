@@ -105,12 +105,17 @@ function fromScan(s,name){
   clampOpen(r);r.scan={gap:r2(gap)};return r}
 // Famille de couleur d'une teinte, pour ranger le nuancier.
 const FAMILIES=['Blancs','Beiges','Jaunes','Oranges','Rouges','Roses','Violets','Bleus','Verts','Bruns','Gris','Noirs'];
-function family(hex){const[L,a,b]=lab(hex),C=Math.hypot(a,b),h=(Math.atan2(b,a)*180/Math.PI+360)%360;
-  if(L<22&&C<14)return'Noirs';if(L>89&&C<13)return'Blancs';if(C<7)return L>89?'Blancs':'Gris';
-  if(h>=105&&h<190)return'Verts';if(h>=190&&h<290)return'Bleus';if(h>=290&&h<325)return'Violets';
+// Le RAL Classic suit ses séries officielles ; les autres nuanciers sont classés d'après la teinte.
+function family(hex,brand='',code='',name=''){if(brand==='RAL Classic'&&/^[1-9]\d{3}$/.test(code)){const n=name.toLowerCase();
+    if(/^(beige|ivoire)|^blanc perlé/.test(n))return'Beiges';if(/^blanc/.test(n))return'Blancs';if(/^noir/.test(n))return'Noirs';if(/^(rose|rosé|telemagenta|vieux rose)/.test(n))return'Roses';
+    return['Jaunes','Oranges','Rouges','Violets','Bleus','Verts','Gris','Bruns','Gris'][code[0]-1]}
+  const[L,a,b]=lab(hex),C=Math.hypot(a,b),h=(Math.atan2(b,a)*180/Math.PI+360)%360;
+  if(L<22&&C<14)return'Noirs';if(L>89&&C<13)return'Blancs';if(C<5)return L>89?'Blancs':'Gris';
+  if(h>=105&&h<190)return'Verts';if(h>=190&&h<308)return'Bleus';if(h>=308&&h<325)return'Violets';
   if(h>=325||h<18)return L>58||h>=325&&L>45?'Roses':'Rouges';
-  if(C<32)return L>62?(h<40&&C>12?'Roses':'Beiges'):'Bruns';
-  if(h<45)return L<32?'Bruns':L>68?'Roses':h<40||L<48?'Rouges':'Oranges';
+  if(h<35&&C>=25&&L<=62)return'Rouges';
+  if(h>=68&&C>45&&L>=42)return'Jaunes';if(C<32)return L>62?(h<40&&C>12?'Roses':'Beiges'):'Bruns';
+  if(h<45)return h>=35&&L<32?'Bruns':L>68?'Roses':h<40||L<48?'Rouges':'Oranges';
   if(h<78)return L<48?'Bruns':'Oranges';return L<42?'Bruns':'Jaunes'}
 // Mises en couleur : plusieurs propositions de teintes pour la même pièce.
 const snap=r=>structuredClone({walls:r.walls,ceiling:r.ceiling});
