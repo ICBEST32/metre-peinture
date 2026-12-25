@@ -1,0 +1,13 @@
+{
+  "name": "metre-peinture",
+  "version": "1.0.0",
+  "scripts": {
+    "test": "cp src/core.js test/core.cjs && node test/core.test.cjs",
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "esbuild": "^0.28.2",
+    "jspdf": "^4.2.1",
+    "three": "^0.188.0"
+  }
+}

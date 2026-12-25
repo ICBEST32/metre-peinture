@@ -1,0 +1,11 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>Métré peinture</title>
+<meta name="claude:search" content="Application de métré et de devis pour peintres en bâtiment. On trace une pièce avec ses portes et fenêtres, on choisit les couleurs en 3D parmi des milliers de références de nuanciers, puis on obtient les surfaces, les litres, les heures et un devis PDF. Interface de téléphone à cinq onglets, sur fond gris neutre.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>/*CSS*/</style></head><body>
+<header><select id="proj" aria-label="Projet"></select><button type="button" id="undo" data-a="undo">Annuler</button></header>
+<main></main>
+<nav><button type="button" data-a="tab:piece"><svg viewBox="0 0 24 24"><path d="M4 4h16v9h-7v7H4z"/></svg>Pièce</button><button type="button" data-a="tab:vue"><svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg>3D</button><button type="button" data-a="tab:metre"><svg viewBox="0 0 24 24"><path d="M3 8h18v8H3zM7 8v4M11 8v3M15 8v4M19 8v3"/></svg>Métré</button><button type="button" data-a="tab:devis"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6"/></svg>Devis</button><button type="button" data-a="tab:reglages"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>Réglages</button></nav>
+<dialog id="nu" aria-label="Nuancier"><div class="nu"><div class="top"><div class="row"><b class="fill" id="nutitle">Nuancier</b><button type="button" data-a="nuclose">Fermer</button></div><input id="nuq" type="search" placeholder="Référence ou nom, ex. 7016" aria-label="Chercher une teinte" autocomplete="off" autocapitalize="off"><select id="nub" aria-label="Nuancier"></select></div><div class="list" id="nul"></div></div></dialog>
+<div id="toast" class="toast" role="status" hidden></div>
+<!--JS--></body></html>

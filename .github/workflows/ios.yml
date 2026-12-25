@@ -1,0 +1,17 @@
+name: Application iPhone
+on: {push: {branches: [main]}, workflow_dispatch: {}}
+permissions: {contents: read}
+jobs:
+  ipa:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: cd ios && xcodegen generate
+      - run: >
+          cd ios && xcodebuild -project MetrePeinture.xcodeproj -scheme MetrePeinture -configuration Release
+          -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build
+          CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+      - run: cd ios && mkdir Payload && cp -R build/Build/Products/Release-iphoneos/MetrePeinture.app Payload/ && zip -qry MetrePeinture.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with: {name: MetrePeinture, path: ios/MetrePeinture.ipa, if-no-files-found: error}
