@@ -30,8 +30,27 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
     }
     private var hold: Hold?
     private let holdTime: TimeInterval = 1
-    /// Niveau du sol, gardé dès qu'un plan est confirmé.
+    /// Origine du niveau du sol, de la moins sûre à la plus sûre.
+    private enum FloorSource { case unknown, guess, stand, plane }
     private var floorLevel: Float?
+    private var floorSource = FloorSource.unknown
+    /// Hauteurs relevées dans toute l'image tant qu'aucun plan n'est confirmé.
+    private var guesses: [Float] = []
+    private var probe = 0
+    private var lastNormal = Date.distantPast
+    private var searchStart = Date()
+    /// Calage du sol en posant l'iPhone debout par terre.
+    private struct Grounding {
+        let height: Float
+        let start = Date()
+        var still: TimeInterval = 0
+        var last: Float?
+    }
+    private var grounding: Grounding?
+    /// Distance entre l'objectif et le bas d'un iPhone tenu debout.
+    private let lensHeight: Float = 0.125
+    /// Position de l'iPhone à chaque angle, pour corriger les angles si le sol se précise.
+    private var eyes: [simd_float3] = []
     private var corners: [simd_float3] = []
     private var nodes: [[SCNNode]] = []
     private var closed = false
@@ -94,9 +113,13 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
             bar.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 16),
             bar.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -16),
             bar.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -12),
-            bar.heightAnchor.constraint(equalToConstant: 50)
+            bar.heightAnchor.constraint(equalToConstant: 60),
+            cancel.heightAnchor.constraint(greaterThanOrEqualToConstant: 48),
+            help.heightAnchor.constraint(greaterThanOrEqualToConstant: 48)
         ])
-        updateTitle()
+        undo.isHidden = true
+        done.isHidden = true
+        loupe.alpha = 0
         refresh()
     }
 
@@ -107,6 +130,7 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
         let config = ARWorldTrackingConfiguration()
         config.planeDetection = [.horizontal]
         scene.session.run(config)
+        searchStart = Date()
         timer = Timer.scheduledTimer(withTimeInterval: 0.06, repeats: true) { [weak self] _ in self?.tick() }
     }
 
@@ -136,26 +160,146 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
         return k > 0 && k < 15 ? ray.origin + ray.direction * k : nil
     }
 
-    /// Premier plan horizontal visé. Un plan proche du téléphone est une table, pas le sol.
-    private func floorHit(_ target: ARRaycastQuery.Target) -> simd_float3? {
-        guard let ray else { return nil }
-        let query = ARRaycastQuery(origin: ray.origin, direction: ray.direction,
-                                   allowing: target, alignment: .horizontal)
-        guard let hit = scene.session.raycast(query).first else { return nil }
-        let point = simd_make_float3(hit.worldTransform.columns.3)
-        return point.y < ray.origin.y - 0.6 ? point : nil
+    /// Point visé sur le sol. Le niveau vient de toute l'image, donc la zone visée peut être unie.
+    private func floorPoint() -> simd_float3? { floorLevel.flatMap { point(atLevel: $0) } }
+
+    /// Cherche le niveau du sol dans toute l'image, pas seulement sous la croix.
+    private func updateFloor() {
+        guard let frame = scene.session.currentFrame else { return }
+        var normal = false
+        if case .normal = frame.camera.trackingState { normal = true; lastNormal = Date() }
+        // Une mesure en cours garde son niveau.
+        guard !closed, hold == nil || floorLevel == nil else { return }
+        let eye: Float = frame.camera.transform.columns.3.y
+        if let found = floorPlane(frame, eye: eye) {
+            let gap: Float = abs(found.level - (floorLevel ?? found.level))
+            switch floorSource {
+            case .unknown: setFloor(found.level, found.sure ? .plane : .guess)
+            case .guess:
+                // Un petit plan plus haut que le sol supposé est sans doute un meuble.
+                if found.sure || found.level < (floorLevel ?? .infinity) + 0.02 {
+                    setFloor(found.level, found.sure ? .plane : .guess)
+                }
+            case .stand: if found.sure && gap < 0.04 { setFloor(found.level, .plane) }
+            case .plane: if corners.isEmpty && found.sure { setFloor(found.level, .plane) }
+            }
+        } else if normal, grounding == nil, corners.isEmpty,
+                  floorSource == .unknown || floorSource == .guess, let level = guessLevel(eye: eye) {
+            setFloor(level, .guess)
+        }
     }
 
-    /// Le premier angle fixe le niveau du sol ; les suivants sont pris sur ce même niveau.
-    private func floorPoint() -> simd_float3? {
-        if let level = corners.first?.y { return point(atLevel: level) }
-        if let hit = floorHit(.existingPlaneGeometry) {
-            // On suit les petites corrections du plan, mais un plan plus haut est un meuble.
-            if let level = floorLevel, hit.y > level + 0.15 { return point(atLevel: level) }
-            floorLevel = hit.y
+    /// Sol parmi les plans détectés : celui qu'iOS reconnaît comme sol, sinon le plus bas.
+    private func floorPlane(_ frame: ARFrame, eye: Float) -> (level: Float, sure: Bool)? {
+        var floor: (level: Float, area: Float)?
+        var lowest: (level: Float, area: Float)?
+        for anchor in frame.anchors {
+            guard let plane = anchor as? ARPlaneAnchor, plane.alignment == .horizontal else { continue }
+            let middle: simd_float4 = plane.transform * simd_float4(plane.center.x, plane.center.y, plane.center.z, 1)
+            let level: Float = middle.y
+            let area: Float = plane.planeExtent.width * plane.planeExtent.height
+            // Plus haut, c'est une table ; plus bas, un reflet dans un sol brillant.
+            guard level < eye - 0.6, level > eye - 2.3, area > 0.04 else { continue }
+            switch plane.classification {
+            case .table, .seat, .ceiling, .wall, .window, .door: continue
+            case .floor: if area > (floor?.area ?? 0) { floor = (level, area) }
+            default: if level < (lowest?.level ?? .infinity) { lowest = (level, area) }
+            }
         }
-        if let level = floorLevel { return point(atLevel: level) }
-        return floorHit(.estimatedPlane)
+        if let floor { return (floor.level, true) }
+        return lowest.map { ($0.level, $0.area > 0.8) }
+    }
+
+    /// Sonde douze points de l'image, trois à la fois, et garde le groupe de hauteurs concordantes le plus bas.
+    private func guessLevel(eye: Float) -> Float? {
+        for _ in 0..<3 {
+            let column = CGFloat(probe % 3), row = CGFloat(probe / 3)
+            probe = (probe + 1) % 12
+            let spot = CGPoint(x: scene.bounds.width * (0.2 + 0.3 * column),
+                               y: scene.bounds.height * (0.35 + 0.18 * row))
+            guard let query = scene.raycastQuery(from: spot, allowing: .estimatedPlane, alignment: .horizontal),
+                  let hit = scene.session.raycast(query).first else { continue }
+            let level: Float = hit.worldTransform.columns.3.y
+            if level < eye - 0.9 && level > eye - 2.3 { guesses.append(level) }
+        }
+        if guesses.count > 48 { guesses.removeFirst(guesses.count - 48) }
+        let sorted = guesses.sorted()
+        guard sorted.count >= 8 else { return nil }
+        for i in 0...(sorted.count - 8) where sorted[i + 7] - sorted[i] < 0.04 {
+            return median(Array(sorted[i..<(i + 8)]))
+        }
+        return nil
+    }
+
+    /// Change le niveau du sol. Les angles déjà placés glissent le long de leur visée.
+    private func setFloor(_ level: Float, _ source: FloorSource) {
+        let old = floorLevel
+        floorLevel = level
+        floorSource = source
+        if old == nil { UISelectionFeedbackGenerator().selectionChanged() }
+        guard let old, !corners.isEmpty, abs(level - old) > 0.004 else { return }
+        for i in corners.indices {
+            let eye: simd_float3 = eyes[i]
+            let k: Float = (level - eye.y) / (corners[i].y - eye.y)
+            var moved: simd_float3 = eye + (corners[i] - eye) * k
+            moved.y = level
+            corners[i] = moved
+        }
+        nodes.joined().forEach { $0.removeFromParentNode() }
+        nodes = corners.indices.map { marks(at: $0) }
+        nodes.joined().forEach(scene.scene.rootNode.addChildNode)
+    }
+
+    // MARK: Sol trop uni
+
+    /// Proposé quand la recherche dure : le sol n'a aucun repère visible.
+    private var offersGround: Bool {
+        floorLevel == nil && hold == nil && grounding == nil && Date().timeIntervalSince(searchStart) > 5
+    }
+
+    private func startGrounding() {
+        guard trouble == nil, let ray else {
+            return warn("Filme d'abord une porte ou un meuble, le temps que l'iPhone se repère.")
+        }
+        notice = nil
+        grounding = Grounding(height: ray.origin.y)
+        refresh()
+    }
+
+    private func stopGrounding(_ text: String?) {
+        grounding = nil
+        ring.progress = 0
+        searchStart = Date()
+        if let text { warn(text) }
+        refresh()
+    }
+
+    /// L'iPhone est debout par terre et immobile : le sol est juste sous lui.
+    private func settle() {
+        guard var now = grounding, let camera = scene.session.currentFrame?.camera else { return }
+        if floorLevel != nil { return stopGrounding(nil) } // trouvé entre-temps à l'image
+        let y: Float = camera.transform.columns.3.y
+        // L'axe x de la caméra pointe vers le bas quand l'iPhone est tenu debout.
+        let upright = camera.transform.columns.0.y < -0.94
+        let low = y < now.height - 0.5
+        let still = now.last.map { abs(y - $0) < 0.004 } ?? false
+        now.last = y
+        now.still = upright && low && still && tracked ? now.still + 0.06 : 0
+        grounding = now
+        ring.progress = CGFloat(min(1, now.still / 0.8))
+        if now.still >= 0.8 {
+            grounding = nil
+            setFloor(y - lensHeight, .stand)
+            ring.success()
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            notice = ("Sol calé. Relève l'iPhone et vise un angle.", Date().addingTimeInterval(4))
+            return refresh()
+        }
+        if Date().timeIntervalSince(now.start) > 30 {
+            return stopGrounding("Calage arrêté. Recommence en gardant l'iPhone bien debout.")
+        }
+        info.text = low && !upright ? "Redresse l'iPhone : debout, bien vertical."
+            : low ? "Ne bouge plus." : "Pose l'iPhone debout par terre, le bas contre le sol. Descends doucement."
     }
 
     /// Hauteur visée à l'aplomb du dernier angle.
@@ -181,14 +325,28 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
         switch state {
         case .normal: return nil
         case .limited(.excessiveMotion): return "Bouge plus lentement."
-        case .limited(.insufficientFeatures): return "Pas assez de détails. Éclaire la pièce ou vise une zone moins unie."
-        default: return "Filme le sol en bougeant doucement."
+        case .limited(.insufficientFeatures): return "Trop uni ici. Garde une plinthe, une porte ou un meuble dans l'image."
+        default: return "Filme la pièce en faisant un pas de côté."
         }
     }
 
+    /// Suivi exploitable. Une zone unie est acceptée trois secondes : l'iPhone tient alors avec ses capteurs.
+    private var tracked: Bool {
+        guard let state = scene.session.currentFrame?.camera.trackingState else { return false }
+        switch state {
+        case .normal: return true
+        case .limited(.insufficientFeatures): return Date().timeIntervalSince(lastNormal) < 3
+        default: return false
+        }
+    }
+
+    /// Problème qui empêche vraiment de viser.
+    private var blocker: String? { tracked ? nil : trouble }
+
     private func tick() {
         loupe.show(scene.session.currentFrame, orientation: view.window?.windowScene?.interfaceOrientation ?? .portrait)
-        if hold != nil { collect() } else { refresh() }
+        updateFloor()
+        if hold != nil { collect() } else if grounding != nil { settle() } else { refresh() }
         let point = closed ? nil : floorPoint()
         pole.isHidden = point == nil
         ring.ready = closed ? aimedHeight() != nil : point != nil
@@ -212,7 +370,7 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
         let step: TimeInterval = min(0.15, date.timeIntervalSince(now.last))
         now.last = date
         var value: simd_float3?
-        if trouble == nil {
+        if tracked {
             if closed { value = aimedHeight().map { simd_float3(0, $0, 0) } } else { value = floorPoint() }
         }
         var text = "Ne bouge plus."
@@ -229,7 +387,7 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
             }
         } else {
             now.lost += step
-            text = trouble ?? missing
+            text = blocker ?? missing
             if now.lost > 4 { return stopHold(text) }
         }
         hold = now
@@ -262,7 +420,7 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
     /// Consigne quand la visée ne donne aucun point.
     private var missing: String {
         closed ? "Hauteur introuvable. Vise le haut du mur, juste au-dessus du dernier angle."
-            : "Sol introuvable. Tiens l'iPhone plus haut, incline-le vers le sol et filme quelques secondes."
+            : "Sol introuvable. Filme une plinthe ou un pied de meuble en faisant un pas de côté."
     }
 
     private func median(_ values: [Float]) -> Float { values.sorted()[values.count / 2] }
@@ -277,9 +435,35 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
         refresh()
     }
 
+    private var shownTitle = ""
+
     private func updateTitle() {
-        add.configuration?.title = hold != nil ? "Arrêter" : closed ? "Valider la hauteur" : "Ajouter l'angle"
-        done.configuration?.title = closed ? "2,50 m" : "Fermer"
+        let title = hold != nil || grounding != nil ? "Arrêter" : closed ? "Valider la hauteur"
+            : offersGround ? "Caler sur le sol" : "Ajouter l'angle"
+        let end = closed ? "2,50 m" : "Fermer"
+        if done.configuration?.title != end { done.configuration?.title = end }
+        guard title != shownTitle else { return }
+        shownTitle = title
+        let symbol = title == "Arrêter" ? "stop.fill" : closed ? "checkmark" : offersGround ? "arrow.down.to.line" : "plus"
+        UIView.transition(with: add, duration: 0.18, options: [.transitionCrossDissolve, .allowUserInteraction]) {
+            self.add.configuration?.title = title
+            self.add.configuration?.image = UIImage(systemName: symbol)
+        }
+    }
+
+    /// Les boutons n'apparaissent que lorsqu'ils servent ; « Ajouter l'angle » prend la place libre.
+    private func showControls() {
+        let noUndo = corners.isEmpty, noDone = corners.count < 3
+        let glass: CGFloat = floorLevel == nil || grounding != nil ? 0 : 1
+        guard undo.isHidden != noUndo || done.isHidden != noDone || loupe.alpha != glass else { return }
+        UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.35, delay: 0,
+                       usingSpringWithDamping: 0.8, initialSpringVelocity: 0,
+                       options: [.allowUserInteraction, .beginFromCurrentState]) {
+            if self.undo.isHidden != noUndo { self.undo.isHidden = noUndo }
+            if self.done.isHidden != noDone { self.done.isHidden = noDone }
+            self.loupe.alpha = glass
+            self.view.layoutIfNeeded()
+        }
     }
 
     private func warn(_ text: String) {
@@ -306,6 +490,8 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
         4. Touche Ajouter l'angle et garde la croix en place jusqu'à ce que le cercle soit plein. Si tu bouges, il recule un peu puis repart.
         5. Suis les murs dans l'ordre. N'ajoute pas le premier angle une deuxième fois : touche Fermer.
 
+        Sol blanc ou très uni : garde une plinthe, une porte ou un meuble dans l'image. Si le sol reste introuvable, touche Caler sur le sol et pose l'iPhone debout par terre une seconde.
+
         Avec une plinthe, vise son pied, toujours de la même façon. Si un meuble cache l'angle, aligne la ligne jaune sur l'arête visible au-dessus du meuble.
         """
         let alert = UIAlertController(title: "Bien viser", message: text, preferredStyle: .alert)
@@ -314,13 +500,12 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
     }
 
     private func refresh() {
-        // Le bouton reste actif : s'il se grisait à chaque perte du sol, l'appui serait annulé.
-        add.isEnabled = true
-        undo.isEnabled = !corners.isEmpty
-        done.isEnabled = corners.count >= 3
+        updateTitle()
+        showControls()
         if let notice, notice.until > Date() { info.text = notice.text; return }
-        if let trouble {
-            info.text = trouble
+        if grounding != nil { return }
+        if let blocker {
+            info.text = blocker
             return
         }
         if closed {
@@ -334,7 +519,9 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
             info.text = "Vise l'angle suivant, au ras du sol, en suivant les murs."
                 + (point.map { "\nMur : " + metres(simd_distance($0, last)) + corner(to: $0) } ?? "")
         } else {
-            info.text = point == nil ? "Filme le sol en bougeant doucement." : "Vise un angle de la pièce, au ras du sol."
+            info.text = floorLevel != nil ? "Vise un angle de la pièce, au ras du sol."
+                : offersGround ? "Le sol est trop uni. Touche Caler sur le sol, puis pose l'iPhone debout par terre."
+                : "Recherche du sol. Filme une plinthe ou un pied de meuble en faisant un pas de côté."
         }
         if let point, let ray, simd_distance(point, ray.origin) > 4 {
             info.text = (info.text ?? "") + "\nApproche-toi pour être précis."
@@ -347,6 +534,8 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
 
     @objc private func addPoint() {
         if hold != nil { return stopHold(nil) }
+        if grounding != nil { return stopGrounding(nil) }
+        if offersGround { return startGrounding() }
         notice = nil
         hold = Hold()
         updateTitle()
@@ -358,11 +547,11 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
             warn("Trop près de l'angle précédent : il faut au moins 10 cm.")
             return refresh()
         }
-        var added = [ball(point)]
-        if let last = corners.last { added.append(line(last, point)) }
+        corners.append(point)
+        eyes.append(ray?.origin ?? point + simd_float3(0, 1.4, 0))
+        let added = marks(at: corners.count - 1)
         added.forEach(scene.scene.rootNode.addChildNode)
         nodes.append(added)
-        corners.append(point)
         ring.success()
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         refresh()
@@ -374,6 +563,7 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
             nodes.removeLast().forEach { $0.removeFromParentNode() }
         } else if !corners.isEmpty {
             corners.removeLast()
+            eyes.removeLast()
             nodes.removeLast().forEach { $0.removeFromParentNode() }
         }
         stopHold(nil)
@@ -387,6 +577,11 @@ final class MeasureController: UIViewController, ARSCNViewDelegate {
         scene.scene.rootNode.addChildNode(node)
         nodes.append([node])
         stopHold(nil)
+    }
+
+    /// Repère d'un angle et mur qui le relie au précédent.
+    private func marks(at i: Int) -> [SCNNode] {
+        i > 0 ? [ball(corners[i]), line(corners[i - 1], corners[i])] : [ball(corners[i])]
     }
 
     private func ball(_ p: simd_float3) -> SCNNode {
@@ -506,6 +701,14 @@ final class RingView: UIView {
     func success() {
         fill.strokeColor = UIColor.systemGreen.cgColor
         progress = 1
+        if !UIAccessibility.isReduceMotionEnabled {
+            let pulse = CAKeyframeAnimation(keyPath: "transform.scale")
+            pulse.values = [1, 1.2, 1]
+            pulse.keyTimes = [0, 0.35, 1]
+            pulse.duration = 0.45
+            pulse.timingFunctions = [CAMediaTimingFunction(name: .easeOut), CAMediaTimingFunction(name: .easeInEaseOut)]
+            layer.add(pulse, forKey: "pulse")
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
             self?.progress = 0
             self?.fill.strokeColor = UIColor.accent.cgColor

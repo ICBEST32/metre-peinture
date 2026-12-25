@@ -9,7 +9,7 @@ await p.click('.card');await w(1100);await s('b1');await p.fill('#len','6');awai
 await p.click('#undo');A((await p.textContent('#plan')).includes('20,28 m²'));
 let[x,y]=await mid('rect[data-m="1"]');await drag(x,y,x+30,y);A((await room()).points[1][0]>5.2,'mur déplacé');await p.click('#undo');A.equal((await room()).points[1][0],5.2);
 [x,y]=await mid('[data-c="2"]');await drag(x,y,x-20,y-15);A((await room()).points[2][1]<3.9,'angle déplacé');await p.click('#undo');
-await p.click('[data-a="sup:placo"]');await p.click('[data-a="floor:noyer"]');A.equal((await room()).support,'placo');A.equal((await room()).floor,'noyer');await p.click('#undo');await p.evaluate(()=>document.querySelector('main').scrollTop=520);await s('b2');
+await p.click('[data-a="plier:support"]');await p.click('[data-a="plier:sol"]');await w(450);await p.click('[data-a="sup:placo"]');await p.click('[data-a="floor:noyer"]');A.equal((await room()).support,'placo');A.equal((await room()).floor,'noyer');await p.click('#undo');await p.evaluate(()=>document.querySelector('main').scrollTop=520);await s('b2');
 // Travaux
 await T('travaux');await s('c1');const avant=await p.textContent('.resume b');await p.click('[id="r.strip"]');await p.click('[data-a="prep:lourde"]');A.notEqual(await p.textContent('.resume b'),avant);await p.click('#undo');await p.click('#undo');A.equal(await p.textContent('.resume b'),avant);
 // Peinture

@@ -35,6 +35,7 @@ extension UIButton.Configuration {
         style.baseBackgroundColor = background
         style.baseForegroundColor = text
         style.cornerStyle = .capsule
+        style.imagePadding = 8
         return style
     }
 }
